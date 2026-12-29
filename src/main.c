@@ -83,6 +83,8 @@ static void parse_args(ApApp *app, int argc, char **argv)
                 fw_strlcpy(app->opts.wb_fonts[app->opts.wb_font_count++], argv[++i], 128);
         } else if (strcmp(a, "--import") == 0 && i + 1 < argc) {
             fw_strlcpy(app->opts.import_file, argv[++i], sizeof(app->opts.import_file));
+        } else if (strcmp(a, "--create-otf-doc") == 0 && i + 1 < argc) {
+            fw_strlcpy(app->opts.create_otf_doc, argv[++i], sizeof(app->opts.create_otf_doc));
         } else if (strcmp(a, "--export-pdf") == 0 && i + 1 < argc) {
             fw_strlcpy(app->opts.export_pdf, argv[++i], sizeof(app->opts.export_pdf));
         } else if (strcmp(a, "--export-pdf-page") == 0 && i + 1 < argc) {
@@ -164,7 +166,15 @@ int main(int argc, char **argv)
         return 0;
     }
 
-    if (app->opts.initial_file[0]) {
+    if (app->opts.create_otf_doc[0]) {
+        char err[160] = "";
+        ap_doc_populate_otf_showcase(&app->doc);
+        if (!ap_aipg_save(&app->doc, app->opts.create_otf_doc, err, sizeof(err))) {
+            fprintf(stderr, "Failed to save OpenType showcase '%s': %s\n", app->opts.create_otf_doc, err);
+            rc = 1;
+        }
+        did_cli_op = 1;
+    } else if (app->opts.initial_file[0]) {
         char err[160] = "";
         if (!ap_aipg_load(&app->doc, app->opts.initial_file, err, sizeof(err))) {
             fprintf(stderr, "AiPage: %s (starting with sample layout)\n", err);

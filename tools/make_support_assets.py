@@ -129,8 +129,12 @@ def make_intellifont_pair(fonts_dir, name):
 
 
 def copy_system_outline_fonts(fonts_dir):
-    """Copy open-licensed system TTF/OTF fonts if available on Linux host."""
+    """Copy open-licensed system OpenType CFF (.otf) and TrueType (.ttf) fonts if available."""
     candidates = [
+        ("/usr/share/fonts/opentype/tlwg/Loma.otf", "Loma.otf"),
+        ("/usr/share/fonts/opentype/tlwg/Loma-Bold.otf", "Loma-Bold.otf"),
+        ("/usr/share/fonts/opentype/tlwg/Loma-Oblique.otf", "Loma-Oblique.otf"),
+        ("/usr/share/fonts/opentype/tlwg/Loma-BoldOblique.otf", "Loma-BoldOblique.otf"),
         ("/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf", "LiberationSerif.ttf"),
         ("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "LiberationSans.ttf"),
         ("/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf", "DejaVuSerif.ttf"),

@@ -473,6 +473,223 @@ void ap_doc_populate_sample(ApDocument *doc)
     doc->modified = 0;
 }
 
+static int find_first_font_by_kind_or_name(int kind, const char *substr, int fallback)
+{
+    int i, cnt = fw_fonts_count();
+    if (substr && substr[0]) {
+        for (i = 0; i < cnt; i++) {
+            FwFontInfo fi;
+            if (fw_fonts_get_info(i, &fi) && fi.kind == kind && strstr(fi.name, substr)) {
+                return i;
+            }
+        }
+    }
+    for (i = 0; i < cnt; i++) {
+        FwFontInfo fi;
+        if (fw_fonts_get_info(i, &fi) && fi.kind == kind) return i;
+    }
+    return fallback;
+}
+
+static int find_otf_variant(int want_bold, int want_obl, int fallback)
+{
+    int i, cnt = fw_fonts_count();
+    for (i = 0; i < cnt; i++) {
+        FwFontInfo fi;
+        if (fw_fonts_get_info(i, &fi) && fi.kind == FW_FONTTYPE_OPENTYPE) {
+            int is_b = (strstr(fi.name, "Bold") != NULL || strstr(fi.path, "Bold") != NULL);
+            int is_o = (strstr(fi.name, "Oblique") != NULL || strstr(fi.name, "Italic") != NULL ||
+                        strstr(fi.path, "Oblique") != NULL || strstr(fi.path, "Italic") != NULL);
+            if (is_b == want_bold && is_o == want_obl) return i;
+        }
+    }
+    return find_first_font_by_kind_or_name(FW_FONTTYPE_OPENTYPE, NULL, fallback);
+}
+
+void ap_doc_populate_otf_showcase(ApDocument *doc)
+{
+    ApPage *pg, *pg2;
+    ApBox *mast, *rule, *col1, *col2, *gfx, *quote, *spec, *footer, *p2h, *p2b;
+    int f_otf_reg  = find_otf_variant(0, 0, AP_FONT_SOFTSANS);
+    int f_otf_bold = find_otf_variant(1, 0, f_otf_reg);
+    int f_otf_obl  = find_otf_variant(0, 1, f_otf_reg);
+    int f_ttf_ser  = find_first_font_by_kind_or_name(FW_FONTTYPE_TRUETYPE, "Serif", AP_FONT_SOFTSERIF);
+    int f_ttf_sans = find_first_font_by_kind_or_name(FW_FONTTYPE_TRUETYPE, "Sans", f_otf_reg);
+
+    ap_doc_reset(doc);
+    fw_strlcpy(doc->filename, "OpenType_Showcase.aipg", sizeof(doc->filename));
+    pg = &doc->pages[0];
+
+    /* Masthead banner in OpenType CFF Bold */
+    mast = ap_page_add_box(doc, pg, AP_BOX_TEXT, 540, 500, 5040, 860);
+    if (mast) {
+        mast->fill_col = AP_COL_NAVY;
+        mast->border_w = 12;
+        mast->border_col = AP_COL_BLACK;
+        mast->pad_dp = 80;
+        mast->attr.font_id = (uint8_t)f_otf_bold;
+        mast->attr.size_pt = 22;
+        mast->attr.style_flags = FW_STYLE_BOLD;
+        mast->attr.color = AP_COL_WHITE;
+        mast->align = AP_ALIGN_CENTER;
+        mast->leading_dp = 290;
+        mast->style_tag = 1;
+        ap_box_set_text(mast, "OPENTYPE CFF & ENHANCED SCALING\nAiPage 2.0 Publication Edition (Amiga 68060)", -1);
+    }
+
+    /* Crimson divider rule */
+    rule = ap_page_add_box(doc, pg, AP_BOX_LINE, 540, 1460, 5040, 0);
+    if (rule) {
+        rule->border_w = 20;
+        rule->border_col = AP_COL_CRIMSON;
+    }
+
+    /* Left Column: OpenType CFF body text */
+    col1 = ap_page_add_box(doc, pg, AP_BOX_TEXT, 540, 1620, 2440, 4240);
+    if (col1) {
+        col1->border_w = 6;
+        col1->border_col = AP_COL_LIGHTGREY;
+        col1->fill_col = AP_COL_WHITE;
+        col1->pad_dp = 70;
+        col1->attr.font_id = (uint8_t)f_otf_reg;
+        col1->attr.size_pt = 11;
+        col1->attr.color = AP_COL_BLACK;
+        col1->align = AP_ALIGN_LEFT;
+        col1->leading_dp = 145;
+        ap_box_set_text(col1,
+            "OPENTYPE CFF TYPOGRAPHY\n\n"
+            "This publication is typeset with native OpenType CFF (.otf) cubic Bezier "
+            "outlines rendered through AiPage's pure-integer 4x4 supersampled scanline "
+            "rasterizer on the Motorola 68060.\n\n"
+            "ENHANCED DISPLAY SCALING\n\n"
+            "Work seamlessly at 25% to 400% zoom, Fit Page Width (FW), Fit Whole Page (FP), "
+            "or Fit Selection (FS) with DPI-aware X/Y scaling (72/96/120/144 DPI) and "
+            "automatic Amiga AGA 2:1 non-laced pixel aspect correction.\n\n"
+            "Embedded graphics scale with pure-integer 16.8 fixed-point bilinear filtering "
+            "for razor-sharp previews without FPU inner-loop stalls.",
+            -1);
+    }
+
+    /* Right Top: Bilinear-scaled graphic frame */
+    gfx = ap_page_add_box(doc, pg, AP_BOX_GRAPHIC, 3140, 1620, 2440, 1760);
+    if (gfx) {
+        gfx->border_w = 10;
+        gfx->border_col = AP_COL_NAVY;
+        gfx->fill_col = AP_COL_SKY;
+        gfx->wrap_around = 1;
+        make_sample_emblem(gfx);
+    }
+
+    /* Right Middle: OpenType Oblique Pull Quote */
+    quote = ap_page_add_box(doc, pg, AP_BOX_TEXT, 3140, 3520, 2440, 1020);
+    if (quote) {
+        quote->fill_col = AP_COL_CREAM;
+        quote->border_w = 15;
+        quote->border_col = AP_COL_AMBER;
+        quote->pad_dp = 70;
+        quote->attr.font_id = (uint8_t)f_otf_obl;
+        quote->attr.size_pt = 13;
+        quote->attr.style_flags = FW_STYLE_ITALIC;
+        quote->attr.color = AP_COL_NAVY;
+        quote->align = AP_ALIGN_CENTER;
+        quote->leading_dp = 175;
+        quote->style_tag = 4;
+        ap_box_set_text(quote,
+            "\"OpenType CFF, TrueType, Intellifont, and Workbench fonts scaled crisply at any DPI.\"",
+            -1);
+    }
+
+    /* Right Bottom: Font & Scaling Spec Box */
+    col2 = ap_page_add_box(doc, pg, AP_BOX_TEXT, 3140, 4680, 2440, 1180);
+    if (col2) {
+        col2->fill_col = AP_COL_SKY;
+        col2->border_w = 8;
+        col2->border_col = AP_COL_NAVY;
+        col2->pad_dp = 65;
+        col2->attr.font_id = (uint8_t)f_ttf_ser;
+        col2->attr.size_pt = 10;
+        col2->attr.color = AP_COL_BLACK;
+        col2->align = AP_ALIGN_LEFT;
+        col2->leading_dp = 135;
+        ap_box_set_text(col2,
+            "ACTIVE FONTS & SCALING:\n"
+            "- Headline: OpenType CFF Bold (26pt)\n"
+            "- Body: OpenType CFF Regular (11pt)\n"
+            "- Quote: OpenType CFF Oblique (13pt)\n"
+            "- Display: 120 DPI / 16.8 Bilinear",
+            -1);
+    }
+
+    /* Bottom Specimen Strip in TrueType Sans */
+    spec = ap_page_add_box(doc, pg, AP_BOX_TEXT, 540, 6020, 5040, 660);
+    if (spec) {
+        spec->fill_col = AP_COL_LIGHTGREY;
+        spec->border_w = 8;
+        spec->border_col = AP_COL_DARKGREY;
+        spec->pad_dp = 60;
+        spec->attr.font_id = (uint8_t)f_ttf_sans;
+        spec->attr.size_pt = 11;
+        spec->attr.color = AP_COL_BLACK;
+        spec->align = AP_ALIGN_CENTER;
+        spec->leading_dp = 150;
+        ap_box_set_text(spec,
+            "Unified Amiga Typography: [OTF] OpenType CFF + [TTF] TrueType + [IF] Intellifont + [WB] Intuition Fonts\n"
+            "Export Whole Document, Current Sheet, or Selected Box to PDF 1.4 or Microsoft Word (.docx)",
+            -1);
+    }
+
+    /* Footer on Odd Template */
+    footer = ap_page_add_box(doc, &doc->tmpl_odd, AP_BOX_TEXT, 540, 7120, 5040, 320);
+    if (footer) {
+        footer->border_w = 0;
+        footer->fill_col = AP_COL_NONE;
+        footer->attr.font_id = (uint8_t)f_otf_reg;
+        footer->attr.size_pt = 9;
+        footer->attr.color = AP_COL_DARKGREY;
+        footer->align = AP_ALIGN_CENTER;
+        ap_box_set_text(footer, "AiPage 2.0  |  OpenType CFF & Enhanced Scaling Showcase  |  Page %P", -1);
+    }
+
+    /* Page 2: Continuation sheet */
+    if (ap_doc_add_page(doc, 0, 1) == 1) {
+        pg2 = &doc->pages[1];
+        p2h = ap_page_add_box(doc, pg2, AP_BOX_TEXT, 540, 540, 5040, 520);
+        if (p2h) {
+            p2h->fill_col = AP_COL_CREAM;
+            p2h->border_w = 10;
+            p2h->border_col = AP_COL_NAVY;
+            p2h->pad_dp = 60;
+            p2h->attr.font_id = (uint8_t)f_otf_bold;
+            p2h->attr.size_pt = 20;
+            p2h->attr.style_flags = FW_STYLE_BOLD;
+            p2h->attr.color = AP_COL_NAVY;
+            ap_box_set_text(p2h, "Page 2: Multi-Page Template & Scaling Reference", -1);
+        }
+        p2b = ap_page_add_box(doc, pg2, AP_BOX_TEXT, 540, 1200, 5040, 3600);
+        if (p2b) {
+            p2b->border_w = 6;
+            p2b->border_col = AP_COL_LIGHTGREY;
+            p2b->fill_col = AP_COL_WHITE;
+            p2b->pad_dp = 80;
+            p2b->attr.font_id = (uint8_t)f_otf_reg;
+            p2b->attr.size_pt = 12;
+            p2b->attr.color = AP_COL_BLACK;
+            p2b->leading_dp = 165;
+            ap_box_set_text(p2b,
+                "This second page demonstrates Odd/Even template inheritance and consistent "
+                "OpenType CFF typography across multi-page publications.\n\n"
+                "Try switching between 72 DPI, 96 DPI, 120 DPI, 144 DPI, and AGA 2:1 Aspect "
+                "Ratio using the clickable DPI badge in the bottom-right status bar, or press "
+                "FW / FP / FS to fit the page width, whole sheet, or active selection.",
+                -1);
+        }
+    }
+
+    doc->cur_page = 0;
+    doc->sel_box_id = col1 ? col1->id : 0;
+    doc->modified = 0;
+}
+
 ApPage *ap_doc_active_page(ApDocument *doc)
 {
     if (!doc) return NULL;

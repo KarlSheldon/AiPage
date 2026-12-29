@@ -276,6 +276,7 @@ typedef struct ApOptions {
     char export_rtf[256];
     char export_dt[256];
     char import_file[256];
+    char create_otf_doc[256];
     char load_fonts[8][256];
     int  load_font_count;
     char wb_fonts[8][128];
@@ -643,6 +644,7 @@ void     ap_doc_init(ApDocument *doc);
 void     ap_doc_free(ApDocument *doc);
 void     ap_doc_reset(ApDocument *doc);
 void     ap_doc_populate_sample(ApDocument *doc);
+void     ap_doc_populate_otf_showcase(ApDocument *doc);
 ApPage  *ap_doc_active_page(ApDocument *doc);
 const ApPage *ap_doc_active_page_c(const ApDocument *doc);
 int      ap_doc_add_page(ApDocument *doc, int after_idx, int from_template);

@@ -59,6 +59,7 @@ int main(void)
             }
         }
         printf("  Loaded %d fonts (TTF=%d OTF=%d IF=%d WB=%d)\n", fcnt, has_ttf, has_otf, has_if, has_wb);
+        CHECK(has_otf, "OpenType CFF (.otf) outline font loaded");
         CHECK(has_wb, "Workbench/Intuition .font disk font loaded");
         CHECK(has_if, "Compugraphic Intellifont (.otag/.type) loaded");
     }
