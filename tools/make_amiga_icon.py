@@ -136,6 +136,8 @@ def main():
         "DOCDRAWER=Documents",
         "GFXDRAWER=ClipArt",
         "FONTDRAWER=Fonts",
+        "DICTDRAWER=Dictionaries",
+        "LIVESPELL=YES",
         "STACK=262144",
     ]
     write_disk_object(icon_out, 3, 48, 36,
@@ -143,7 +145,7 @@ def main():
                       draw_aipage_icon(48, 36, True),
                       tooltypes=tooltypes)
 
-    for drawer in ("Documents", "ClipArt", "Fonts", "Prefs"):
+    for drawer in ("Documents", "ClipArt", "Fonts", "Dictionaries", "Prefs"):
         os.makedirs(os.path.join(support_dir, drawer), exist_ok=True)
         write_disk_object(os.path.join(support_dir, drawer + ".info"), 2, 48, 30,
                           draw_drawer_icon(48, 30, False),

@@ -52,3 +52,12 @@ Unpack the `AiPage` archive to any drawer on your hard drive (e.g., `Work:AiPage
   - Native **IFF `FORM AIPG`** (`.aipg`) — lossless own format with embedded ILBM graphics and font table
   - **Microsoft Word (`.docx`)** — standard OOXML ZIP archive
   - **Rich Text Format (`.rtf`)** — compatible with Word, Final Writer, and cross-platform editors
+
+## 7. UK English Spell Checker (Live & Post-Work)
+
+AiPage 2.0 includes a native MC68060-optimised **British English** spell checker backed by a 63,482-word UK lexicon (`Dictionaries/English_UK.dict`) and a persistent personal dictionary (`Dictionaries/User.dict`). US-only spellings (`color`, `center`, `gray`, `realize`, `organize`, `catalog`, etc.) are rejected and mapped directly to British English (`colour`, `centre`, `grey`, `realise`, `organise`, `catalogue`).
+
+- **Live In-Work Mode (`UK:Live`)**: Enabled by default (`LIVE_SPELL=1` in `Prefs/AiPage.prefs`, or pass `--live-spell`). Draws crisp red wavy squiggle underlines beneath misspelled or US-only words inside text boxes as you work.
+- **Post-Work Manual Mode (`UK:Post`)**: Click `UK:Live` on the status bar, click `Live` on the `File & View` toolbar, toggle `Edit → Live Spell Check (UK)`, or launch with `--post-spell`. Live squiggles stay off until you trigger a post-work pass via `Edit → Check Spelling (Post-Work)…` (`Amiga-L`), the `Spell` toolbar button, or the `Chk` status-bar button.
+- **Interactive UK Speller Dialog**: Steps through every flagged word across all pages, highlighting the page and text box. Press `1`–`5` to replace (preserving initial capitalisation), `I` to ignore for the session, `L` to learn into `Dictionaries/User.dict`, `N` / `Enter` to skip to the next word, or `Esc` to close. Use `Edit → Clear Spell Marks` to hide post-work underlines.
+- **CLI Batch Check**: Run `AiPage --spell document.aipg` to print all UK spelling issues and suggestions to stdout.

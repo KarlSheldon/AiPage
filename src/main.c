@@ -28,6 +28,9 @@ static void print_help(void)
         "  --export-docx <out.docx>    Save publication as Microsoft Word .docx\n"
         "  --export-rtf <out.rtf>      Save publication as Rich Text Format .rtf\n"
         "  --export-dt <out.ilbm|bmp>  Export graphic/page via DataTypes/ILBM/BMP\n"
+        "  --live-spell                Enable live UK English in-work spell checking\n"
+        "  --post-spell / --manual-spell  Use post-work manual UK spell checking\n"
+        "  --spell                     Run post-work UK English spell check and exit\n"
         "  --dump <out.ppm>            Render WYSIWYG workspace screenshot to PPM\n"
         "  --info                      Print document summary and exit\n"
         "  --version                   Print version and target info\n"
@@ -47,6 +50,9 @@ static void parse_args(ApApp *app, int argc, char **argv)
         else if (strcmp(a, "--no-toolbar") == 0) app->opts.use_toolbar = 0;
         else if (strcmp(a, "--tabbed-toolbars") == 0) app->opts.tabbed_override = 1;
         else if (strcmp(a, "--stacked-toolbars") == 0) app->opts.tabbed_override = 0;
+        else if (strcmp(a, "--live-spell") == 0) app->opts.spell_override = 1;
+        else if (strcmp(a, "--manual-spell") == 0 || strcmp(a, "--post-spell") == 0) app->opts.spell_override = 0;
+        else if (strcmp(a, "--spell") == 0) app->opts.run_spell = 1;
         else if (strcmp(a, "--tab") == 0 && i + 1 < argc) {
             const char *t = argv[++i];
             if (fw_strcasecmp(t, "file") == 0) app->opts.initial_tab = AP_TAB_FILE;
@@ -132,11 +138,14 @@ int main(int argc, char **argv)
     if (app->opts.initial_tab >= 0)     app->prefs.active_tab = app->opts.initial_tab;
     if (app->opts.dpi_override > 0)     app->prefs.dpi = app->opts.dpi_override;
     if (app->opts.aspect_override >= 0) app->prefs.aspect_2x = app->opts.aspect_override;
+    if (app->opts.spell_override >= 0)  app->prefs.live_spell = app->opts.spell_override;
     if (app->opts.win_w > 0)            app->win_w = app->opts.win_w;
     if (app->opts.win_h > 0)            app->win_h = app->opts.win_h;
     if (app->opts.zoom_pct > 0)         app->zoom_pct = app->opts.zoom_pct;
     if (app->opts.fit_mode > 0)         app->fit_mode = app->opts.fit_mode;
     app->prefs.clip_unit = app->opts.clip_unit;
+
+    ap_spell_init(app->prefs.dict_drawer);
 
     fw_fonts_init();
     fw_fonts_scan_defaults(app->prefs.font_drawer);
@@ -161,6 +170,7 @@ int main(int argc, char **argv)
                        fi.id, fw_fonts_kind_tag(fi.kind), fi.name, fi.num_glyphs, fi.path);
             }
         }
+        ap_spell_shutdown();
         fw_fonts_shutdown();
         ap_app_free(app); free(app);
         return 0;
@@ -193,9 +203,34 @@ int main(int argc, char **argv)
     }
 
     if (app->opts.show_info) {
-        printf("AiPage %s Document: %s\n  Pages: %d\n  Active Page Boxes: %d\n",
+        printf("AiPage %s Document: %s\n  Pages: %d\n  Active Page Boxes: %d\n  UK Spell Mode: %s (%d dict words)\n",
                AP_VERSION, app->doc.filename, app->doc.page_count,
-               ap_doc_active_page_c(&app->doc)->box_count);
+               ap_doc_active_page_c(&app->doc)->box_count,
+               app->prefs.live_spell ? "Live (in-work)" : "Post-work (manual)",
+               ap_spell_dict_count());
+        did_cli_op = 1;
+    }
+    if (app->opts.run_spell) {
+        ApSpellHit hit;
+        int sp = 0, sb = 0, soff = 0, total = 0;
+        printf("UK English Spell Check (%d dictionary entries):\n", ap_spell_dict_count());
+        while (ap_spell_find_next(&app->doc, sp, sb, soff, &hit)) {
+            int k;
+            printf("  Page %d Box #%u +%d: \"%s\"",
+                   hit.page_idx + 1, (unsigned)hit.box_id, hit.offset, hit.word);
+            if (hit.sugg_count > 0) {
+                printf(" -> ");
+                for (k = 0; k < hit.sugg_count; k++) {
+                    printf("%s%s", k ? ", " : "", hit.suggs[k]);
+                }
+            }
+            printf("\n");
+            total++;
+            sp = hit.page_idx;
+            sb = hit.box_idx;
+            soff = hit.offset + hit.length;
+        }
+        printf("Total UK spelling issues: %d\n", total);
         did_cli_op = 1;
     }
     if (app->opts.export_pdf[0]) {
@@ -252,6 +287,7 @@ int main(int argc, char **argv)
         rc = ap_plat_run(app);
     }
 
+    ap_spell_shutdown();
     fw_fonts_shutdown();
     ap_app_free(app);
     free(app);

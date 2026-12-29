@@ -11,11 +11,16 @@ Uses **`toolbar.library` v47.1** (window-attached menus and docked action toolba
 - **Tabbed Top Toolbars & Professional Page 2.0 Menus**:
   - 6 full menus (`Project`, `Page`, `Box`, `Style`, `Edit`, `Toolbars`) with Right-Amiga shortcuts and `toolbar.library` v47 window-attached menu support.
   - **Tabbed Toolbars across the top** (default ON, with one-click `Stack` toggle):
-    1. **File & View**: New, Open, Save, PDF, DOCX, Cut, Copy, Paste, Undo, Zoom (`Z-`, `100%`, `Z+`, `FW`, `FP`), Grid, Snap, Rulers.
+    1. **File & View**: New, Open, Save, PDF, DOCX, Cut, Copy, Paste, Undo, Zoom (`Z-`, `100%`, `Z+`, `FW`, `FP`), Grid, Snap, Rulers, **Spell** (Post-Work check), **Live** (UK live toggle).
     2. **Tools**: Pointer (`Ptr`), Text Edit (`Text`), Text Box (`TBox`), Graphic Box (`GBox`), Rule/Line (`Line`), Shaded Rect (`Rect`), Oval (`Oval`), Hand Pan (`Hand`), Mop (`Mop`), Link Boxes (`Link`), Front, Back, Clone, Lock, Wrap, Delete.
     3. **Typography**: Font Picker (`Fonts`), Workbench Font (`WBFont`), Load Outline (`TTF+`), Size (`Sz-`/`Sz+`), Plain/Bold/Italic/Underline (`P`/`B`/`I`/`U`), Align (`L`/`C`/`R`/`J`), Leading (`Ld-`/`Ld+`), Text Color, Style Tags (`Head`/`Body`/`Quote`), Box Fill & Border.
     4. **Insert & Export**: Insert Text Block (`+Text`), Insert Graphic Box (`+Gfx`), Import DataType/Graphic/Text, Export PDF (Document / Current Sheet / Selected Box), Save Word `.docx`, Save RTF, Export DataType Graphic, Add Page, Page Setup, Alter Box.
-  - Horizontal & Vertical Rulers with live cursor tracking, column & margin guides, snap-to-grid, Odd/Even **Template (Master) Pages**, proportional H/V scrollbars, and bottom Page Navigator (`|< < Pg X/Y > >|`) with interactive `[-]` `100%` `[+]` `FW` `FP` & `96dpi` scaling controls.
+  - Horizontal & Vertical Rulers with live cursor tracking, column & margin guides, snap-to-grid, Odd/Even **Template (Master) Pages**, proportional H/V scrollbars, and bottom Page Navigator (`|< < Pg X/Y > >|`) with interactive `UK:Live`/`UK:Post`, `Chk`, `[-]` `100%` `[+]` `FW` `FP` & `96dpi` controls.
+- **UK English Spell Checker (Live In-Work & Post-Work Modes)**:
+  - Backed by a bundled **63,482-word British English dictionary** (`Dictionaries/English_UK.dict`) plus a persistent user dictionary (`Dictionaries/User.dict`), strictly rejecting US-only spellings (`color`, `center`, `gray`, `realize`, `organize`, `catalog`, etc.) and suggesting their British English equivalents (`colour`, `centre`, `grey`, `realise`, `organise`, `catalogue`).
+  - **Live (In-Work) Mode** (`UK:Live` / `Live` toolbar button / `Edit → Live Spell Check (UK)`): Draws crisp red wavy squiggle underlines beneath misspelled or non-UK words inside text blocks as you type and edit.
+  - **Post-Work (Manual) Mode** (`UK:Post` / `--post-spell`): Disables live underlines while writing, and lets you run a full-document pass on demand via `Edit → Check Spelling (Post-Work)…`, the `Spell` toolbar icon, or the status-bar `Chk` button. Opens the interactive **UK Speller** dialog (`1–5` Replace with capitalisation preserved, `I` Ignore, `L` Learn to `User.dict`, `N` Next, `Esc` Close).
+  - Preference persisted via `LIVE_SPELL=1|0` and `DICT_DRAWER=Dictionaries` in `Prefs/AiPage.prefs`.
 - **Enhanced Display Scaling**:
   - Smooth 25%–400% zoom steps (`25, 33, 50, 67, 75, 100, 125, 150, 200, 300, 400%`), **Fit Page Width** (`FW`), **Fit Whole Page** (`FP`), **Fit Selection** (`FS`), and cursor/viewport-centered zooming.
   - DPI-aware X/Y scaling (`72 / 96 / 120 / 144 DPI` presets + automatic Amiga AGA/PAL/NTSC non-laced **2:1 pixel aspect ratio** correction, persisted via `DPI` and `ASPECT_2X` in `Prefs/AiPage.prefs`).
@@ -56,8 +61,9 @@ AiPage [options] [document.aipg]
   --stacked-toolbars          Show toolbars stacked across top
   --tab <file|tools|type|ins> Select initial toolbar tab
   --no-toolbar                Disable toolbar.library (use built-in chrome)
-  --zoom <25..400|fw|fp>      Initial zoom percentage or Fit Width / Fit Page
+  --zoom <25..400|fw|fp|fs>   Initial zoom percentage or Fit Width / Page / Selection
   --dpi <36..288>             Override screen DPI
+  --aspect <1:1|2:1>          Pixel aspect ratio (2:1 for AGA non-laced)
   --clip-unit <0..9>          Select Amiga IFF clipboard unit
   --font <path>               Load TTF/OTF/Intellifont/WB .font
   --wb-font <name[:size]>     Load Intuition/Workbench font
@@ -69,6 +75,9 @@ AiPage [options] [document.aipg]
   --export-docx <out.docx>    Save publication as Microsoft Word .docx
   --export-rtf <out.rtf>      Save publication as Rich Text Format .rtf
   --export-dt <out.ilbm|bmp>  Export graphic/page via DataTypes/ILBM/BMP
+  --live-spell                Enable live UK English in-work spell checking
+  --post-spell / --manual-spell  Use post-work manual UK spell checking
+  --spell                     Run post-work UK English spell check and exit
   --dump <out.ppm>            Render WYSIWYG workspace screenshot to PPM
   --info                      Print document summary and exit
   --version                   Print version and target info

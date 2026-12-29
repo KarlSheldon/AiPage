@@ -1,6 +1,7 @@
 #include "ap.h"
 #include "font_data.h"
 
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -304,10 +305,25 @@ static inline uint32_t sample_bilinear_16_8(const uint32_t *src, int sw, int sh,
 
 /* ==================== Box & Page Rendering ==================== */
 
+static void fb_wavy_underline(uint32_t *fb, int fw, int fh,
+                              int c0, int c1, int r0, int r1,
+                              int x0, int x1, int y, uint32_t col)
+{
+    int x;
+    if (x0 < c0) x0 = c0;
+    if (x1 > c1) x1 = c1;
+    for (x = x0; x < x1; x++) {
+        int dy = ((x >> 1) & 1) ? 1 : 0;
+        int py = y + dy;
+        if (py >= r0 && py < r1) fb_put(fb, fw, fh, x, py, col);
+    }
+}
+
 static void draw_box_clipped(uint32_t *fb, int fw, int fh,
                              int clip_x0, int clip_y0, int clip_x1, int clip_y1,
                              const ApBox *b, int ox, int oy, int dpi_x, int dpi_y, int zoom,
-                             int page_num, int is_selected, int text_edit, int caret_pos, int sel_anchor)
+                             int page_num, int is_selected, int text_edit, int caret_pos, int sel_anchor,
+                             int show_spell)
 {
     int bx = ox + (int)(((int64_t)b->x * dpi_x * zoom) / 72000LL);
     int by = oy + (int)(((int64_t)b->y * dpi_y * zoom) / 72000LL);
@@ -465,8 +481,30 @@ static void draw_box_clipped(uint32_t *fb, int fw, int fh,
 
                 int cur_x = lx;
                 int base_y = cy + (sz_px * 4) / 5;
+                int in_word = 0, ws = 0, wx0 = 0;
                 int k;
                 for (k = lstart; k <= lend; k++) {
+                    if (show_spell) {
+                        int is_wc = 0;
+                        if (k < lend) {
+                            unsigned char ch = (unsigned char)src[k];
+                            if (isalpha(ch)) is_wc = 1;
+                            else if (ch == '\'' && in_word && k + 1 < lend && isalpha((unsigned char)src[k + 1])) is_wc = 1;
+                        }
+                        if (is_wc && !in_word) {
+                            in_word = 1;
+                            ws = k;
+                            wx0 = cur_x;
+                        } else if (!is_wc && in_word) {
+                            int wl = k - ws;
+                            if (wl >= 2 && !ap_spell_check_word(src + ws, wl)) {
+                                fb_wavy_underline(fb, fw, fh, inner_c0, inner_c1, inner_r0, inner_r1,
+                                                  wx0, cur_x, base_y + 2, 0xFFD81818U);
+                            }
+                            in_word = 0;
+                        }
+                    }
+
                     if (text_edit && is_selected && k == caret_pos && !caret_drawn) {
                         fb_fill_rect(fb, fw, fh, cur_x, cy, 2, sz_px + 2, 0xFFD01820U);
                         caret_drawn = 1;
@@ -616,11 +654,11 @@ int ap_render_page_to_buffer(const ApDocument *doc, int page_idx, int zoom_pct,
     if (pg->show_template) {
         const ApPage *tmpl = ((page_idx + 1) & 1) ? &doc->tmpl_odd : &doc->tmpl_even;
         for (i = 0; i < tmpl->box_count; i++) {
-            draw_box_clipped(buf, w, h, 0, 0, w, h, &tmpl->boxes[i], 0, 0, dpi, dpi, zoom_pct, page_idx + 1, 0, 0, 0, -1);
+            draw_box_clipped(buf, w, h, 0, 0, w, h, &tmpl->boxes[i], 0, 0, dpi, dpi, zoom_pct, page_idx + 1, 0, 0, 0, -1, 0);
         }
     }
     for (i = 0; i < pg->box_count; i++) {
-        draw_box_clipped(buf, w, h, 0, 0, w, h, &pg->boxes[i], 0, 0, dpi, dpi, zoom_pct, page_idx + 1, 0, 0, 0, -1);
+        draw_box_clipped(buf, w, h, 0, 0, w, h, &pg->boxes[i], 0, 0, dpi, dpi, zoom_pct, page_idx + 1, 0, 0, 0, -1, 0);
     }
     *out_argb = buf;
     *out_w = w;
@@ -974,6 +1012,17 @@ static void draw_btn_icon(uint32_t *fb, int fw, int fh, int x, int y, int cmd, i
         fb_fill_rect(fb, fw, fh, x + 4, y + 1, 3, 5, acc);
         fb_fill_rect(fb, fw, fh, x + 8, y + 7, 3, 5, red);
         break;
+    case AP_CMD_SPELL_CHECK:
+        /* ABC + green checkmark */
+        fb_ui_text(fb, fw, fh, x + 1, y + 1, "A", ink);
+        fb_line(fb, fw, fh, x + 5, y + 10, x + 8, y + 13, 2, grn);
+        fb_line(fb, fw, fh, x + 8, y + 13, x + 13, y + 6, 2, grn);
+        break;
+    case AP_CMD_SPELL_TOGGLE_LIVE:
+        /* Live red squiggle under text */
+        fb_ui_text(fb, fw, fh, x + 3, y + 1, "U", ink);
+        fb_wavy_underline(fb, fw, fh, x, x + 14, y, y + 14, x + 1, x + 13, y + 11, active ? 0xFFFFE066U : red);
+        break;
     default:
         break;
     }
@@ -1011,7 +1060,9 @@ static void draw_toolbar_row_file(ApApp *app, int y)
         { "FP",    30, AP_CMD_VIEW_FIT_PAGE, app->fit_mode == 2 },
         { "Grid",  40, AP_CMD_TOGGLE_GRID, app->prefs.show_grid },
         { "Snap",  40, AP_CMD_TOGGLE_SNAP, app->prefs.snap_grid },
-        { "Rul",   34, AP_CMD_TOGGLE_RULERS, app->prefs.show_rulers }
+        { "Rul",   34, AP_CMD_TOGGLE_RULERS, app->prefs.show_rulers },
+        { "Spell", 42, AP_CMD_SPELL_CHECK, app->dlg_kind == AP_DLG_SPELLER },
+        { "Live",  38, AP_CMD_SPELL_TOGGLE_LIVE, app->prefs.live_spell }
     };
     size_t i;
     fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y, app->fb_w, AP_TB_ROW_H, 0xFFC8CED8U);
@@ -1338,7 +1389,7 @@ static void render_status_bar(ApApp *app)
     add_btn(app, x, sy + 3, 18, 18, AP_CMD_PAGE_NEXT,  0, 0, ">");  x += 20;
     add_btn(app, x, sy + 3, 22, 18, AP_CMD_PAGE_LAST,  0, 0, ">|"); x += 28;
 
-    /* Right-aligned interactive Zoom & DPI controls */
+    /* Right-aligned interactive Zoom, DPI & UK Spell controls */
     if (app->prefs.aspect_2x) snprintf(s_dpi_lbl, sizeof(s_dpi_lbl), "%d/2:1", app->prefs.dpi);
     else snprintf(s_dpi_lbl, sizeof(s_dpi_lbl), "%ddpi", app->prefs.dpi);
     snprintf(s_zoom_lbl, sizeof(s_zoom_lbl), "%d%%", app->zoom_pct);
@@ -1350,7 +1401,12 @@ static void render_status_bar(ApApp *app)
         rx -= 24; add_btn(app, rx, sy + 3, 24, 18, AP_CMD_VIEW_FIT_WIDTH, app->fit_mode == 1, 0, "FW"); rx -= 4;
         rx -= 18; add_btn(app, rx, sy + 3, 18, 18, AP_CMD_ZOOM_IN,  0, 0, "+"); rx -= 2;
         rx -= 40; add_btn(app, rx, sy + 3, 40, 18, AP_CMD_VIEW_100, app->zoom_pct == 100 && app->fit_mode == 0, 0, s_zoom_lbl); rx -= 2;
-        rx -= 18; add_btn(app, rx, sy + 3, 18, 18, AP_CMD_ZOOM_OUT, 0, 0, "-"); rx -= 8;
+        rx -= 18; add_btn(app, rx, sy + 3, 18, 18, AP_CMD_ZOOM_OUT, 0, 0, "-"); rx -= 6;
+    }
+    if (rx - 98 > x) {
+        rx -= 30; add_btn(app, rx, sy + 3, 30, 18, AP_CMD_SPELL_CHECK, app->dlg_kind == AP_DLG_SPELLER, 0, "Chk"); rx -= 2;
+        rx -= 58; add_btn(app, rx, sy + 3, 58, 18, AP_CMD_SPELL_TOGGLE_LIVE, app->prefs.live_spell, 0,
+                          app->prefs.live_spell ? "UK:Live" : "UK:Post"); rx -= 6;
     }
 
     /* Draw all status bar buttons we just appended */
@@ -1398,6 +1454,7 @@ static void render_dialog(ApApp *app)
 
     if (app->dlg_kind == AP_DLG_NONE) return;
     if (app->dlg_kind == AP_DLG_FONT_PICKER) { dw = 460; dh = 310; title = "Font Picker (TTF / OTF / Intellifont / Workbench)"; }
+    else if (app->dlg_kind == AP_DLG_SPELLER){ dw = 460; dh = 260; title = "UK English Spell Checker"; }
     else if (app->dlg_kind == AP_DLG_ABOUT)  { dw = 440; dh = 230; title = "About AiPage 2.0"; }
     else if (app->dlg_kind == AP_DLG_HELP)   { dw = 480; dh = 290; title = "AiPage 2.0 Quick Reference"; }
     else if (app->dlg_kind == AP_DLG_INFO)   { dw = 420; dh = 220; title = "Document Information"; }
@@ -1438,13 +1495,42 @@ static void render_dialog(ApApp *app)
         }
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 14, dy + dh - 26,
                    "Up/Down: Select | Enter: Apply | W: WB Font | Esc: Close", 0xFF283040U);
+    } else if (app->dlg_kind == AP_DLG_SPELLER) {
+        const char *uk_hint = app->spell_has_hit ? ap_spell_us_to_uk(app->spell_hit.word) : NULL;
+        int i;
+        snprintf(line, sizeof(line), "Not in UK dictionary: \"%s\" (Page %d, Box #%u)",
+                 app->spell_hit.word, app->spell_hit.page_idx + 1, (unsigned)app->spell_hit.box_id);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + 36, line, 0xFFB01818U);
+        if (uk_hint) {
+            snprintf(line, sizeof(line), "British English spelling preferred: \"%s\"", uk_hint);
+            fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + 54, line, 0xFF1A4684U);
+        } else {
+            snprintf(line, sizeof(line), "Mode: %s | UK Dict: %d words",
+                     app->prefs.live_spell ? "Live (in-work)" : "Post-work (manual)",
+                     ap_spell_dict_count());
+            fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + 54, line, 0xFF3A4454U);
+        }
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + 78, "Suggestions (press 1-5 to replace):", 0xFF141820U);
+        if (app->spell_hit.sugg_count == 0) {
+            fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 24, dy + 98, "(No suggestions found)", 0xFF5A6474U);
+        } else {
+            for (i = 0; i < app->spell_hit.sugg_count && i < 5; i++) {
+                int ry = dy + 96 + i * 22;
+                fb_fill_rect(app->fb, app->fb_w, app->fb_h, dx + 16, ry, dw - 32, 19,
+                             i == 0 ? 0xFFE6F0FFU : 0xFFFFFFFFU);
+                snprintf(line, sizeof(line), "  [%d]  %s", i + 1, app->spell_hit.suggs[i]);
+                fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 20, ry + 5, line, 0xFF141820U);
+            }
+        }
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 14, dy + dh - 26,
+                   "1-5: Replace | I: Ignore | L: Learn | N: Next | Esc: Close", 0xFF1A4684U);
     } else if (app->dlg_kind == AP_DLG_ABOUT) {
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 40, "AiPage 2.0 - Amiga 68060 Desktop Publishing", 0xFF1A3A6CU);
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 60, "Inspired by Gold Disk Professional Page 2.0", 0xFF141820U);
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 84, "- Tabbed top toolbars & toolbar.library v47 menus", 0xFF283040U);
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 102, "- TrueType, OpenType, Intellifont & Workbench fonts", 0xFF283040U);
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 120, "- Amiga IFF Clipboard & DataTypes import/export", 0xFF283040U);
-        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 138, "- Native IFF AIPG, PDF 1.4, Word .docx & RTF", 0xFF283040U);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 138, "- Native IFF AIPG, PDF 1.4, Word .docx & UK Speller", 0xFF283040U);
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 170, "Built with m68k-amigaos-gcc (-m68060 -m68881)", 0xFF4A5464U);
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + dh - 26, "Press Enter or Esc to close", 0xFF1A4684U);
     } else if (app->dlg_kind == AP_DLG_HELP) {
@@ -1454,6 +1540,7 @@ static void render_dialog(ApApp *app)
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + 98, "Tabs: Switch File&View / Tools / Typography / Insert.", 0xFF141820U);
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + 118, "Export: PDF (Doc/Page/Selection), Word .docx, RTF, DT.", 0xFF141820U);
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + 138, "Fonts: Load .ttf/.otf/.type/.otag or Amiga WB .font.", 0xFF141820U);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + 158, "UK Spell: Toggle UK:Live / UK:Post or click Spell/Chk.", 0xFF141820U);
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + dh - 26, "Press Enter or Esc to close", 0xFF1A4684U);
     } else if (app->dlg_kind == AP_DLG_INFO) {
         int p, total_boxes = 0, text_boxes = 0, gfx_boxes = 0;
@@ -1474,6 +1561,9 @@ static void render_dialog(ApApp *app)
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 86, line, 0xFF141820U);
         snprintf(line, sizeof(line), "Loaded Fonts: %d (Bitmap / WB / TTF / OTF / IF)", fw_fonts_count());
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 108, line, 0xFF141820U);
+        snprintf(line, sizeof(line), "UK Spell: %s (%d dict words)",
+                 app->prefs.live_spell ? "Live (in-work)" : "Post-work (manual)", ap_spell_dict_count());
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 130, line, 0xFF141820U);
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + dh - 26, "Press Enter or Esc to close", 0xFF1A4684U);
     } else if (app->dlg_kind == AP_DLG_PAGE_SETUP) {
         const ApPage *pg = ap_doc_active_page_c(&app->doc);
@@ -1607,12 +1697,13 @@ void ap_render_app(ApApp *app)
         for (i = 0; i < tmpl->box_count; i++) {
             draw_box_clipped(app->fb, app->fb_w, app->fb_h, view_x, view_y, view_x1, view_y1,
                              &tmpl->boxes[i], ox, oy, ap_eff_dpi_x(app), ap_eff_dpi_y(app), app->zoom_pct,
-                             app->doc.cur_page + 1, 0, 0, 0, -1);
+                             app->doc.cur_page + 1, 0, 0, 0, -1, 0);
         }
     }
 
     /* Active page boxes */
     if (pg) {
+        int show_spell = app->prefs.live_spell || app->spell_marks_active;
         for (i = 0; i < pg->box_count; i++) {
             const ApBox *b = &pg->boxes[i];
             int is_sel = (b->id == app->doc.sel_box_id);
@@ -1620,7 +1711,7 @@ void ap_render_app(ApApp *app)
                              b, ox, oy, ap_eff_dpi_x(app), ap_eff_dpi_y(app), app->zoom_pct,
                              app->doc.cur_page + 1, is_sel,
                              is_sel && app->doc.text_edit_active,
-                             app->doc.caret_pos, app->doc.sel_anchor);
+                             app->doc.caret_pos, app->doc.sel_anchor, show_spell);
         }
     }
 

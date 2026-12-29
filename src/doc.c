@@ -129,11 +129,13 @@ void ap_prefs_defaults(ApPrefs *p)
     p->text_greeking   = 5;
     p->unit            = AP_UNIT_INCH;
     p->dpi             = 96;
+    p->live_spell      = 1; /* Live in-work UK English spell checking ON by default */
     p->clip_unit       = 0;
     p->make_backup     = 1;
-    fw_strlcpy(p->doc_drawer,  "Documents", sizeof(p->doc_drawer));
-    fw_strlcpy(p->gfx_drawer,  "ClipArt",   sizeof(p->gfx_drawer));
-    fw_strlcpy(p->font_drawer, "Fonts",     sizeof(p->font_drawer));
+    fw_strlcpy(p->doc_drawer,  "Documents",    sizeof(p->doc_drawer));
+    fw_strlcpy(p->gfx_drawer,  "ClipArt",      sizeof(p->gfx_drawer));
+    fw_strlcpy(p->font_drawer, "Fonts",        sizeof(p->font_drawer));
+    fw_strlcpy(p->dict_drawer, "Dictionaries", sizeof(p->dict_drawer));
 }
 
 /* ==================== Box & Page Helpers ==================== */

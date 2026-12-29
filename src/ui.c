@@ -31,6 +31,7 @@ void ap_app_init(ApApp *app)
     app->opts.aspect_override = -1;
     app->opts.tabbed_override = -1;
     app->opts.initial_tab = -1;
+    app->opts.spell_override = -1;
     app->running = 1;
     app->dirty_render = 1;
     app->dirty_chrome = 1;
@@ -648,6 +649,36 @@ void ap_exec_cmd(ApApp *app, int cmd)
         app->dlg_kind = AP_DLG_FIND;
         app->dlg_input[0] = '\0';
         break;
+    case AP_CMD_SPELL_CHECK: {
+        int errs = ap_spell_count_document_errors(&app->doc);
+        app->spell_marks_active = 1;
+        if (errs == 0) {
+            app->spell_has_hit = 0;
+            app->dlg_kind = AP_DLG_NONE;
+            ap_set_status(app, "UK English spell check: 0 errors (%d dict words)", ap_spell_dict_count());
+        } else if (ap_spell_find_next(&app->doc, 0, 0, 0, &app->spell_hit)) {
+            app->spell_has_hit = 1;
+            app->doc.edit_template = 0;
+            app->doc.cur_page = app->spell_hit.page_idx;
+            app->doc.sel_box_id = app->spell_hit.box_id;
+            app->dlg_kind = AP_DLG_SPELLER;
+            app->dirty_chrome = 1;
+            ap_set_status(app, "UK Spell Check: %d issue(s) found - '%s'", errs, app->spell_hit.word);
+        }
+        break;
+    }
+    case AP_CMD_SPELL_TOGGLE_LIVE:
+        app->prefs.live_spell = !app->prefs.live_spell;
+        if (!app->prefs.live_spell) app->spell_marks_active = 0;
+        ap_set_status(app, "UK Spell: %s",
+                      app->prefs.live_spell ? "Live (in-work checking)" : "Post-work (manual checking)");
+        break;
+    case AP_CMD_SPELL_CLEAR:
+        app->spell_marks_active = 0;
+        app->spell_has_hit = 0;
+        if (app->dlg_kind == AP_DLG_SPELLER) app->dlg_kind = AP_DLG_NONE;
+        ap_set_status(app, "Cleared spell check marks");
+        break;
     case AP_CMD_INSERT_DATE:
         if (sel && sel->type == AP_BOX_TEXT) {
             char dbuf[64] = AP_DATE;
@@ -713,6 +744,24 @@ void ap_exec_cmd(ApApp *app, int cmd)
 
 /* ==================== Keyboard & Mouse Input ==================== */
 
+static void advance_speller(ApApp *app, int sp, int sb, int soff)
+{
+    if (ap_spell_find_next(&app->doc, sp, sb, soff, &app->spell_hit)) {
+        app->spell_has_hit = 1;
+        app->doc.edit_template = 0;
+        app->doc.cur_page = app->spell_hit.page_idx;
+        app->doc.sel_box_id = app->spell_hit.box_id;
+        app->dlg_kind = AP_DLG_SPELLER;
+        ap_set_status(app, "UK Spell: '%s' (Page %d Box #%u)",
+                      app->spell_hit.word, app->spell_hit.page_idx + 1, (unsigned)app->spell_hit.box_id);
+    } else {
+        app->spell_has_hit = 0;
+        app->dlg_kind = AP_DLG_NONE;
+        ap_set_status(app, "UK Spell Check complete: no errors remaining");
+    }
+    app->dirty_render = 1;
+}
+
 void ap_handle_key(ApApp *app, int key, char ch, uint32_t mods)
 {
     ApBox *sel = ap_doc_selected_box(&app->doc);
@@ -721,6 +770,57 @@ void ap_handle_key(ApApp *app, int key, char ch, uint32_t mods)
     if (app->dlg_kind != AP_DLG_NONE) {
         if (key == AP_KEY_ESC) {
             app->dlg_kind = AP_DLG_NONE;
+            app->dirty_render = 1;
+            return;
+        }
+        if (app->dlg_kind == AP_DLG_SPELLER) {
+            if (!app->spell_has_hit) {
+                app->dlg_kind = AP_DLG_NONE;
+                app->dirty_render = 1;
+                return;
+            }
+            if (ch >= '1' && ch <= '5') {
+                int idx = ch - '1';
+                if (idx < app->spell_hit.sugg_count &&
+                    app->spell_hit.page_idx >= 0 && app->spell_hit.page_idx < app->doc.page_count) {
+                    ApPage *pg = &app->doc.pages[app->spell_hit.page_idx];
+                    if (app->spell_hit.box_idx >= 0 && app->spell_hit.box_idx < pg->box_count) {
+                        ApBox *b = &pg->boxes[app->spell_hit.box_idx];
+                        char rep[48];
+                        int rlen;
+                        fw_strlcpy(rep, app->spell_hit.suggs[idx], sizeof(rep));
+                        /* Preserve initial capitalisation */
+                        if (isupper((unsigned char)app->spell_hit.word[0]) && islower((unsigned char)rep[0])) {
+                            rep[0] = (char)toupper((unsigned char)rep[0]);
+                        }
+                        rlen = (int)strlen(rep);
+                        ap_doc_push_undo(&app->doc);
+                        ap_box_delete_range(b, app->spell_hit.offset, app->spell_hit.length);
+                        ap_box_insert_text(b, app->spell_hit.offset, rep, rlen);
+                        app->doc.modified = 1;
+                        advance_speller(app, app->spell_hit.page_idx, app->spell_hit.box_idx,
+                                        app->spell_hit.offset + rlen);
+                        return;
+                    }
+                }
+            } else if (ch == 'i' || ch == 'I') {
+                ap_spell_ignore_word(app->spell_hit.word);
+                advance_speller(app, app->spell_hit.page_idx, app->spell_hit.box_idx,
+                                app->spell_hit.offset + app->spell_hit.length);
+                return;
+            } else if (ch == 'l' || ch == 'L') {
+                char udict[256];
+                snprintf(udict, sizeof(udict), "%s/User.dict",
+                         app->prefs.dict_drawer[0] ? app->prefs.dict_drawer : "Dictionaries");
+                ap_spell_learn_word(app->spell_hit.word, udict);
+                advance_speller(app, app->spell_hit.page_idx, app->spell_hit.box_idx,
+                                app->spell_hit.offset + app->spell_hit.length);
+                return;
+            } else if (ch == 'n' || ch == 'N' || key == AP_KEY_RETURN) {
+                advance_speller(app, app->spell_hit.page_idx, app->spell_hit.box_idx,
+                                app->spell_hit.offset + app->spell_hit.length);
+                return;
+            }
             app->dirty_render = 1;
             return;
         }

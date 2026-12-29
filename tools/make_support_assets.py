@@ -173,6 +173,55 @@ def make_sample_bmp(path):
         f.write(hdr + data)
 
 
+def make_uk_dictionary(support_dir):
+    """Build Dictionaries/English_UK.dict from wbritish with explicit US-only exclusions."""
+    droot = os.path.join(support_dir, "Dictionaries")
+    os.makedirs(droot, exist_ok=True)
+    us_only_stop = {
+        "airplane", "aluminum", "analyze", "analyzed", "analyzes", "analyzing",
+        "apologize", "armor", "artifact", "behavior", "behaviors", "canceled",
+        "canceling", "catalog", "catalogs", "center", "centered", "centering",
+        "centers", "centimeter", "color", "colored", "colorful", "coloring",
+        "colors", "customize", "customized", "customizing", "defense", "dialog",
+        "dialogs", "endeavor", "favor", "favorite", "favorites", "fiber",
+        "flavor", "fulfill", "gray", "grays", "harbor", "honor", "honored",
+        "humor", "jewelry", "kilometer", "labor", "liter", "liters", "meter",
+        "meters", "millimeter", "modeling", "neighbor", "neighbors", "offense",
+        "optimize", "optimized", "optimizing", "organization", "organize",
+        "organized", "organizing", "parlor", "realize", "realized", "realizing",
+        "recognize", "recognized", "recognizing", "rumor", "skeptic",
+        "specialize", "summarize", "theater", "theaters", "traveled",
+        "traveling", "tumor", "valor", "vapor", "vigor",
+    }
+    uk_words = set()
+    src_path = "/usr/share/dict/british-english"
+    if os.path.exists(src_path):
+        with open(src_path, "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                w = line.strip()
+                if 2 <= len(w) <= 18 and w.isascii() and w.isalpha() and w.islower():
+                    uk_words.add(w)
+    uk_words.update({
+        "aipage", "amiga", "amigaos", "arexx", "bezier", "bilinear", "clipart",
+        "compugraphic", "datatype", "datatypes", "docx", "dtp", "intellifont",
+        "kickstart", "loma", "motorola", "opentype", "postscript", "rasterizer",
+        "softsans", "softserif", "supersampled", "tooltype", "tooltypes",
+        "truetype", "workbench", "wysiwyg",
+    })
+    uk_words.difference_update(us_only_stop)
+
+    with open(os.path.join(droot, "English_UK.dict"), "w", encoding="ascii") as f:
+        for w in sorted(uk_words):
+            f.write(w + "\n")
+    with open(os.path.join(droot, "User.dict"), "w", encoding="ascii") as f:
+        f.write("# AiPage 2.0 User Custom UK Dictionary\n")
+    with open(os.path.join(droot, "DICT_LICENSE.txt"), "w", encoding="utf-8") as f:
+        f.write("AiPage 2.0 Dictionaries/English_UK.dict\n")
+        f.write("Derived from Debian package wbritish (SCOWL British English word list),\n")
+        f.write("filtered to lowercase ASCII alphabetic words with US-only spellings removed.\n")
+    return len(uk_words)
+
+
 def main():
     support_dir = sys.argv[1] if len(sys.argv) > 1 else "support"
     fonts_dir = os.path.join(support_dir, "Fonts")
@@ -187,14 +236,15 @@ def main():
     make_amiga_diskfont(fonts_dir, "WBTopaz", [8, 11])
     make_intellifont_pair(fonts_dir, "CG_Times")
     copied = copy_system_outline_fonts(fonts_dir)
+    n_uk = make_uk_dictionary(support_dir)
 
     make_sample_bmp(os.path.join(clip_dir, "AmigaBanner.bmp"))
     with open(os.path.join(prefs_dir, "AiPage.prefs"), "w") as f:
-        f.write("# AiPage 2.0 Default Preferences\nTABBED_TOOLBARS=1\nACTIVE_TAB=1\nSHOW_RULERS=1\nSHOW_GRID=1\nDPI=96\n")
+        f.write("# AiPage 2.0 Default Preferences\nTABBED_TOOLBARS=1\nACTIVE_TAB=1\nSHOW_RULERS=1\nSHOW_GRID=1\nDPI=96\nLIVE_SPELL=1\n")
     with open(os.path.join(docs_dir, "Welcome_Article.txt"), "w") as f:
         f.write("AiPage 2.0 Sample Article\n\nImport this text file into any Text Box via Project -> Import -> Text / Article.\n")
 
-    print(f"Generated support assets in {support_dir} (copied system fonts: {copied})")
+    print(f"Generated support assets in {support_dir} (fonts: {copied}, UK dict: {n_uk} words)")
 
 
 if __name__ == "__main__":

@@ -466,11 +466,13 @@ int ap_prefs_save(const ApPrefs *p, const char *path)
     fprintf(fp, "GRID_DP=%d\n", p->grid_dp);
     fprintf(fp, "DPI=%d\n", p->dpi);
     fprintf(fp, "ASPECT_2X=%d\n", p->aspect_2x);
+    fprintf(fp, "LIVE_SPELL=%d\n", p->live_spell);
     fprintf(fp, "CLIP_UNIT=%d\n", p->clip_unit);
     fprintf(fp, "UNIT=%d\n", p->unit);
     fprintf(fp, "DOC_DRAWER=%s\n", p->doc_drawer);
     fprintf(fp, "GFX_DRAWER=%s\n", p->gfx_drawer);
     fprintf(fp, "FONT_DRAWER=%s\n", p->font_drawer);
+    fprintf(fp, "DICT_DRAWER=%s\n", p->dict_drawer);
     fclose(fp);
     return 1;
 }
@@ -502,11 +504,13 @@ int ap_prefs_load(ApPrefs *p, const char *path)
         else if (strcmp(line, "GRID_DP") == 0) { int v = atoi(eq); if (v >= 90 && v <= 1440) p->grid_dp = v; }
         else if (strcmp(line, "DPI") == 0) { int v = atoi(eq); if (v >= 36 && v <= 288) p->dpi = v; }
         else if (strcmp(line, "ASPECT_2X") == 0) p->aspect_2x = atoi(eq) ? 1 : 0;
+        else if (strcmp(line, "LIVE_SPELL") == 0) p->live_spell = atoi(eq) ? 1 : 0;
         else if (strcmp(line, "CLIP_UNIT") == 0) { int v = atoi(eq); if (v >= 0 && v <= 9) p->clip_unit = v; }
         else if (strcmp(line, "UNIT") == 0) p->unit = atoi(eq);
         else if (strcmp(line, "DOC_DRAWER") == 0) fw_strlcpy(p->doc_drawer, eq, sizeof(p->doc_drawer));
         else if (strcmp(line, "GFX_DRAWER") == 0) fw_strlcpy(p->gfx_drawer, eq, sizeof(p->gfx_drawer));
         else if (strcmp(line, "FONT_DRAWER") == 0) fw_strlcpy(p->font_drawer, eq, sizeof(p->font_drawer));
+        else if (strcmp(line, "DICT_DRAWER") == 0) fw_strlcpy(p->dict_drawer, eq, sizeof(p->dict_drawer));
     }
     if (p->active_tab < 0 || p->active_tab >= AP_TAB_COUNT) p->active_tab = AP_TAB_TOOLS;
     fclose(fp);

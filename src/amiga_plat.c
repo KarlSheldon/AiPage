@@ -162,6 +162,11 @@ static struct NewMenu ap_newmenu[] = {
     { NM_ITEM,  NM_BARLABEL,                        0,           0, 0, 0 },
     { NM_ITEM,  (STRPTR)"Select All",               (STRPTR)"A", 0, 0, (APTR)AP_CMD_SELECT_ALL },
     { NM_ITEM,  (STRPTR)"Find Text...",             0,           0, 0, (APTR)AP_CMD_FIND },
+    { NM_ITEM,  NM_BARLABEL,                        0,           0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Check Spelling (Post-Work)...", (STRPTR)"L", 0, 0, (APTR)AP_CMD_SPELL_CHECK },
+    { NM_ITEM,  (STRPTR)"Live Spell Check (UK)",    0, CHECKIT | MENUTOGGLE | CHECKED, 0, (APTR)AP_CMD_SPELL_TOGGLE_LIVE },
+    { NM_ITEM,  (STRPTR)"Clear Spell Marks",        0,           0, 0, (APTR)AP_CMD_SPELL_CLEAR },
+    { NM_ITEM,  NM_BARLABEL,                        0,           0, 0, 0 },
     { NM_ITEM,  (STRPTR)"Insert Date",              0,           0, 0, (APTR)AP_CMD_INSERT_DATE },
     { NM_ITEM,  (STRPTR)"Insert Page #",            0,           0, 0, (APTR)AP_CMD_INSERT_PAGENO },
 

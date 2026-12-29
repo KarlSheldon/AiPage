@@ -201,6 +201,76 @@ int main(void)
         CHECK(app->prefs.dpi == 120, "DPI cycle 96 -> 120 DPI");
     }
 
+    /* 11. UK English Spell Checker (Live in-work & Post-work manual checking) */
+    {
+        char suggs[5][48];
+        int n_sugg;
+        ApDocument sdoc;
+        ApBox *sb;
+
+        ap_spell_init("support/Dictionaries");
+        CHECK(ap_spell_dict_count() > 50000, "Loaded UK English dictionary (>50,000 words)");
+
+        /* British English spellings accepted */
+        CHECK(ap_spell_check_word("colour", 6) && ap_spell_check_word("centre", 6) &&
+              ap_spell_check_word("grey", 4) && ap_spell_check_word("realise", 7) &&
+              ap_spell_check_word("catalogue", 9) && ap_spell_check_word("programme", 9),
+              "UK English spellings accepted (colour/centre/grey/realise/catalogue/programme)");
+
+        /* US-only spellings strictly rejected with British suggestions */
+        CHECK(!ap_spell_check_word("color", 5) && !ap_spell_check_word("center", 6) &&
+              !ap_spell_check_word("gray", 4) && !ap_spell_check_word("realize", 7),
+              "US-only spellings rejected in UK English mode");
+        n_sugg = ap_spell_suggest("color", suggs, 5);
+        CHECK(n_sugg >= 1 && strcmp(suggs[0], "colour") == 0,
+              "US 'color' suggests UK 'colour' first");
+        n_sugg = ap_spell_suggest("center", suggs, 5);
+        CHECK(n_sugg >= 1 && strcmp(suggs[0], "centre") == 0,
+              "US 'center' suggests UK 'centre' first");
+
+        /* Live in-work vs Post-work mode toggle */
+        CHECK(app->prefs.live_spell == 1, "Default UK spell mode is Live (in-work)");
+        ap_exec_cmd(app, AP_CMD_SPELL_TOGGLE_LIVE);
+        CHECK(app->prefs.live_spell == 0 && app->spell_marks_active == 0,
+              "Toggled to Post-work (manual) UK spell mode");
+
+        /* Post-work document check + interactive Speller replacement */
+        ap_doc_init(&sdoc);
+        sb = ap_page_add_box(&sdoc, &sdoc.pages[0], AP_BOX_TEXT, 360, 360, 4000, 1200);
+        ap_box_set_text(sb, "The Color at the center is gray.", -1);
+        CHECK(ap_spell_count_document_errors(&sdoc) == 3,
+              "Post-work scan detects all 3 US-only spellings in text block");
+
+        /* Swap into app, trigger Post-work AP_CMD_SPELL_CHECK, and fix via key '1' */
+        ap_doc_free(&app->doc);
+        app->doc = sdoc;
+        ap_exec_cmd(app, AP_CMD_SPELL_CHECK);
+        CHECK(app->dlg_kind == AP_DLG_SPELLER && app->spell_marks_active == 1 &&
+              strcmp(app->spell_hit.word, "Color") == 0,
+              "Post-work check opens UK Speller dialog on 'Color'");
+        ap_handle_key(app, 0, '1', 0); /* Color -> Colour */
+        ap_handle_key(app, 0, '1', 0); /* center -> centre */
+        ap_handle_key(app, 0, '1', 0); /* gray -> grey */
+        CHECK(app->dlg_kind == AP_DLG_NONE &&
+              strcmp(app->doc.pages[0].boxes[0].text, "The Colour at the centre is grey.") == 0,
+              "Interactive UK Speller replaced all 3 words preserving capitalisation");
+
+        /* Learn word into temporary user dictionary */
+        CHECK(!ap_spell_check_word("amigadtpword", 12), "Unknown coined word initially rejected");
+        CHECK(ap_spell_learn_word("amigadtpword", "build/host/test_user.dict") &&
+              ap_spell_check_word("amigadtpword", 12),
+              "Learned custom word into User.dict and accepted immediately");
+
+        /* Preferences persistence of LIVE_SPELL */
+        app->prefs.live_spell = 0;
+        CHECK(ap_prefs_save(&app->prefs, "build/host/test_spell.prefs"), "Saved prefs with LIVE_SPELL=0");
+        app->prefs.live_spell = 1;
+        CHECK(ap_prefs_load(&app->prefs, "build/host/test_spell.prefs") && app->prefs.live_spell == 0,
+              "Reloaded LIVE_SPELL=0 (Post-work mode) from prefs");
+
+        ap_spell_shutdown();
+    }
+
     fw_fonts_shutdown();
     ap_app_free(app);
     free(app);

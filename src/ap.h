@@ -246,11 +246,13 @@ typedef struct ApPrefs {
     int  unit;             /* AP_UNIT_* */
     int  dpi;              /* default 96 */
     int  aspect_2x;        /* 1 = AGA/PAL non-laced 2:1 pixel aspect (dpi_y = dpi_x / 2) */
+    int  live_spell;       /* 1 = live in-work UK spell check, 0 = post-work manual check */
     int  clip_unit;        /* 0..9 */
     int  make_backup;
     char doc_drawer[128];
     char gfx_drawer[128];
     char font_drawer[128];
+    char dict_drawer[128];
 } ApPrefs;
 
 /* Launch options */
@@ -264,6 +266,7 @@ typedef struct ApOptions {
     int  fit_mode;         /* 0=manual, 1=fit-width, 2=fit-page, 3=fit-selection */
     int  dpi_override;
     int  aspect_override;  /* -1=auto/pref, 0=1:1, 1=2:1 */
+    int  spell_override;   /* -1=pref, 0=post-work/manual, 1=live */
     int  tabbed_override;  /* -1=pref, 0=stacked, 1=tabbed */
     int  initial_tab;      /* -1=default */
     int  clip_unit;
@@ -282,6 +285,7 @@ typedef struct ApOptions {
     char wb_fonts[8][128];
     int  wb_font_count;
     int  list_fonts;
+    int  run_spell;
     int  show_info;
     int  show_version;
     int  show_help;
@@ -314,6 +318,7 @@ enum {
     AP_DLG_PAGE_SETUP,
     AP_DLG_BOX_ALTER,
     AP_DLG_FIND,
+    AP_DLG_SPELLER,
     AP_DLG_GOTO,
     AP_DLG_INFO,
     AP_DLG_ABOUT,
@@ -443,6 +448,9 @@ enum {
     AP_CMD_CLIP_CLEAR,
     AP_CMD_SELECT_ALL,
     AP_CMD_FIND,
+    AP_CMD_SPELL_CHECK,
+    AP_CMD_SPELL_TOGGLE_LIVE,
+    AP_CMD_SPELL_CLEAR,
     AP_CMD_INSERT_DATE,
     AP_CMD_INSERT_PAGENO,
     AP_CMD_TOGGLE_GREEKING,
@@ -566,6 +574,18 @@ typedef struct ApUiBtn {
     const char *label;
 } ApUiBtn;
 
+/* UK English Spell Checker hit */
+typedef struct ApSpellHit {
+    int      page_idx;
+    int      box_idx;
+    uint32_t box_id;
+    int      offset;
+    int      length;
+    char     word[48];
+    char     suggs[5][48];
+    int      sugg_count;
+} ApSpellHit;
+
 /* Main application state */
 typedef struct ApApp {
     ApDocument doc;
@@ -598,12 +618,15 @@ typedef struct ApApp {
     ApUiBtn    btns[AP_MAX_UI_BTNS];
     int        btn_count;
 
-    /* Dialog state */
+    /* Dialog & UK Spell Checker state */
     int        dlg_kind;
     char       dlg_input[256];
     char       dlg_input2[256];
     int        dlg_sel_idx;
     int        dlg_scroll;
+    int        spell_marks_active;
+    int        spell_has_hit;
+    ApSpellHit spell_hit;
     char       status_msg[192];
 
     int        running;
@@ -722,6 +745,18 @@ int      ap_clip_copy(ApApp *app);
 int      ap_clip_cut(ApApp *app);
 int      ap_clip_paste(ApApp *app, int plain_only);
 void     ap_clip_clear(ApApp *app);
+
+/* ---- UK English Spell Checker (spell.c) ---- */
+void     ap_spell_init(const char *dict_dir);
+void     ap_spell_shutdown(void);
+int      ap_spell_dict_count(void);
+const char *ap_spell_us_to_uk(const char *word);
+int      ap_spell_check_word(const char *word, int len);
+int      ap_spell_suggest(const char *word, char out[][48], int max_out);
+void     ap_spell_ignore_word(const char *word);
+int      ap_spell_learn_word(const char *word, const char *user_dict_path);
+int      ap_spell_find_next(const ApDocument *doc, int start_page, int start_box, int start_off, ApSpellHit *out);
+int      ap_spell_count_document_errors(const ApDocument *doc);
 
 /* ---- Renderer (render.c) ---- */
 void     ap_render_app(ApApp *app);

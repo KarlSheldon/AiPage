@@ -16,7 +16,8 @@
    @{" 4. Boxes, Text & Graphics       " link BOXES}
    @{" 5. Clipboard & DataTypes        " link CLIPDT}
    @{" 6. Saving & Exporting (PDF/DOCX)" link EXPORT}
-   @{" 7. CLI & Workbench ToolTypes    " link CLI}
+   @{" 7. UK English Spell Checker     " link SPELL}
+   @{" 8. CLI & Workbench ToolTypes    " link CLI}
 
 @endnode
 
@@ -30,6 +31,7 @@ Key capabilities:
  - Editable Text Boxes, Graphic Boxes, Rules, Rectangles, and Ovals
  - Multi-page layouts with Odd/Even Template (Master) Pages
  - TrueType, OpenType, Compugraphic Intellifont & Intuition/WB fonts
+ - UK English Spell Checker with Live (in-work) and Post-work modes
  - Amiga IFF Clipboard (units 0-9) and DataTypes import/export
  - Native IFF FORM AIPG format, PDF 1.4 (Doc/Sheet/Selection),
    Microsoft Word (.docx), and Enhanced RTF (.rtf)
@@ -89,16 +91,33 @@ DataTypes:
  - Rich Text Format (.rtf): Formatted RTF with font & color tables.
 @endnode
 
+@node SPELL "UK English Spell Checker (Live & Post-Work)"
+AiPage 2.0 includes a 63,482-word British English dictionary
+(Dictionaries/English_UK.dict) plus Dictionaries/User.dict. US-only
+spellings (color, center, gray, realize, organize, catalog, etc.) are
+flagged with direct British English suggestions.
+
+ - Live Mode (UK:Live): Red wavy squiggles highlight misspelled words
+   as you type and edit. Toggle via status bar UK:Live, File toolbar
+   Live button, or Edit -> Live Spell Check (UK).
+ - Post-Work Mode (UK:Post): Disables live squiggles until you run
+   Edit -> Check Spelling (Post-Work)... (Amiga-L), Spell toolbar icon,
+   or status bar Chk button.
+ - Speller Keys: 1-5 Replace | I Ignore | L Learn | N Next | Esc Close.
+@endnode
+
 @node CLI "CLI & Workbench ToolTypes"
 Workbench ToolTypes in AiPage.info:
   SCREEN=WB|RTG|AGA, WIDTH=960, HEIGHT=680, TABBEDBARS=YES|NO,
   TOOLBAR=YES|NO, WINMENU=YES|NO, ZOOM=100, DPI=96, CLIPUNIT=0..9,
-  DOCDRAWER=Documents, GFXDRAWER=ClipArt, FONTDRAWER=Fonts, STACK=262144
+  DOCDRAWER=Documents, GFXDRAWER=ClipArt, FONTDRAWER=Fonts,
+  DICTDRAWER=Dictionaries, LIVESPELL=YES|NO, STACK=262144
 
 CLI options:
   AiPage --export-pdf out.pdf doc.aipg
   AiPage --export-pdf-page sheet.pdf doc.aipg
   AiPage --export-pdf-sel box.pdf doc.aipg
   AiPage --export-docx out.docx doc.aipg
+  AiPage --live-spell / --post-spell / --spell doc.aipg
   AiPage --list-fonts
 @endnode
