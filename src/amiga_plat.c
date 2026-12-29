@@ -13,6 +13,7 @@
 #include <proto/icon.h>
 #include <proto/iffparse.h>
 #include <proto/datatypes.h>
+#include <proto/rexxsyslib.h>
 #include <clib/alib_protos.h>
 #include <dos/dos.h>
 #include <dos/datetime.h>
@@ -29,6 +30,9 @@
 #include <datatypes/datatypesclass.h>
 #include <datatypes/pictureclass.h>
 #include <datatypes/textclass.h>
+#include <rexx/rxslib.h>
+#include <rexx/storage.h>
+#include <rexx/errors.h>
 #include <workbench/startup.h>
 #include <workbench/workbench.h>
 
@@ -36,7 +40,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-const char ap_ver_cookie[]   = "$VER: AiPage " AP_VERSION " (" AP_DATE ") Amiga 68060 (toolbar.library RTG/AGA)";
+const char ap_ver_cookie[]   = "$VER: AiPage " AP_VERSION " (" AP_DATE ") Amiga 68060 (toolbar.library RTG/AGA ARexx)";
 const char ap_stack_cookie[] = "$STACK:262144";
 unsigned long __stack = 262144;
 
@@ -48,6 +52,7 @@ struct Library       *ToolbarBase   = NULL;
 struct Library       *AslBase       = NULL;
 struct Library       *IFFParseBase  = NULL;
 struct Library       *DataTypesBase = NULL;
+struct RxsLib        *RexxSysBase   = NULL;
 
 /* Complete 6-menu Professional Page 2.0 + Toolbars menu strip */
 static struct NewMenu ap_newmenu[] = {
@@ -70,6 +75,7 @@ static struct NewMenu ap_newmenu[] = {
     { NM_SUB,   (STRPTR)"Graphic (ILBM/PNG/BMP/DT)...", 0,       0, 0, (APTR)AP_CMD_IMPORT_GFX },
     { NM_SUB,   (STRPTR)"Text / Article...",        0,           0, 0, (APTR)AP_CMD_IMPORT_TEXT },
     { NM_ITEM,  NM_BARLABEL,                        0,           0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Run ARexx Macro...",       (STRPTR)"R", 0, 0, (APTR)AP_CMD_REXX_RUN },
     { NM_ITEM,  (STRPTR)"Information...",           (STRPTR)"I", 0, 0, (APTR)AP_CMD_DOC_INFO },
     { NM_ITEM,  (STRPTR)"Output / Print PDF...",    (STRPTR)"P", 0, 0, (APTR)AP_CMD_PRINT },
     { NM_ITEM,  (STRPTR)"Help...",                  0,           0, 0, (APTR)AP_CMD_HELP },
@@ -185,20 +191,23 @@ static struct NewMenu ap_newmenu[] = {
 };
 
 typedef struct ApAmigaCtx {
-    struct Screen *screen;
-    int            own_screen;
-    int            is_rtg;
-    struct Window *window;
-    APTR           visual_info;
-    struct Menu   *menu_strip;
-    APTR           tb_top;
-    uint8_t       *chunky_buf;
-    size_t         chunky_cap;
-    char           title_buf[192];
-    ULONG          last_sec;
-    ULONG          last_mic;
-    int            last_mx;
-    int            last_my;
+    struct Screen  *screen;
+    int             own_screen;
+    int             is_rtg;
+    struct Window  *window;
+    APTR            visual_info;
+    struct Menu    *menu_strip;
+    APTR            tb_top;
+    struct MsgPort *rexx_port;
+    char            rexx_name[48];
+    int             rexx_pending;
+    uint8_t        *chunky_buf;
+    size_t          chunky_cap;
+    char            title_buf[192];
+    ULONG           last_sec;
+    ULONG           last_mic;
+    int             last_mx;
+    int             last_my;
 } ApAmigaCtx;
 
 /* ---- Directory listing for outline_font.c ---- */
@@ -567,6 +576,125 @@ static void present_fb(ApApp *app, ApAmigaCtx *ctx)
     }
 }
 
+/* ---- Native AmigaOS ARexx Host Port & Macro Launcher ---- */
+static void amiga_rexx_open(ApApp *app, ApAmigaCtx *ctx)
+{
+    int idx;
+    if (!RexxSysBase) return;
+    ctx->rexx_port = CreateMsgPort();
+    if (!ctx->rexx_port) return;
+
+    Forbid();
+    if (app->opts.rexx_port[0] && !FindPort((CONST_STRPTR)app->opts.rexx_port)) {
+        fw_strlcpy(ctx->rexx_name, app->opts.rexx_port, sizeof(ctx->rexx_name));
+    } else {
+        for (idx = 1; idx <= 99; idx++) {
+            snprintf(ctx->rexx_name, sizeof(ctx->rexx_name), "AIPAGE.%d", idx);
+            if (!FindPort((CONST_STRPTR)ctx->rexx_name)) break;
+        }
+    }
+    ctx->rexx_port->mp_Node.ln_Name = ctx->rexx_name;
+    ctx->rexx_port->mp_Node.ln_Pri  = 0;
+    AddPort(ctx->rexx_port);
+    Permit();
+
+    fw_strlcpy(app->rexx_port_name, ctx->rexx_name, sizeof(app->rexx_port_name));
+}
+
+static int amiga_rexx_exec(ApApp *app, const char *script_path)
+{
+    ApAmigaCtx *ctx = (ApAmigaCtx *)app->plat_ctx;
+    struct MsgPort *rexx_master;
+    struct RexxMsg *rmsg;
+    if (!RexxSysBase || !ctx || !ctx->rexx_port || !script_path || !script_path[0]) return 0;
+
+    rmsg = CreateRexxMsg(ctx->rexx_port, (CONST_STRPTR)"rexx", (CONST_STRPTR)ctx->rexx_name);
+    if (!rmsg) return 0;
+    rmsg->rm_Action = RXCOMM;
+    rmsg->rm_Args[0] = (STRPTR)CreateArgstring((CONST_STRPTR)script_path, (ULONG)strlen(script_path));
+    if (!rmsg->rm_Args[0]) {
+        DeleteRexxMsg(rmsg);
+        return 0;
+    }
+
+    Forbid();
+    rexx_master = FindPort((CONST_STRPTR)"REXX");
+    if (rexx_master) {
+        PutMsg(rexx_master, (struct Message *)rmsg);
+        ctx->rexx_pending++;
+    }
+    Permit();
+
+    if (!rexx_master) {
+        DeleteArgstring((UBYTE *)rmsg->rm_Args[0]);
+        DeleteRexxMsg(rmsg);
+        return 0; /* Fall back to built-in ARexx script runner */
+    }
+    ap_set_status(app, "Dispatched ARexx macro to RexxMast: %s", script_path);
+    return 1;
+}
+
+static void amiga_rexx_drain(ApApp *app, ApAmigaCtx *ctx)
+{
+    struct RexxMsg *rmsg;
+    if (!ctx->rexx_port || !RexxSysBase) return;
+    while ((rmsg = (struct RexxMsg *)GetMsg(ctx->rexx_port)) != NULL) {
+        if (rmsg->rm_Node.mn_Node.ln_Type == NT_REPLYMSG) {
+            if (rmsg->rm_Args[0]) DeleteArgstring((UBYTE *)rmsg->rm_Args[0]);
+            DeleteRexxMsg(rmsg);
+            if (ctx->rexx_pending > 0) ctx->rexx_pending--;
+        } else {
+            char res[512];
+            int rc = AP_REXX_ERROR;
+            res[0] = '\0';
+            if ((rmsg->rm_Action & RXCODEMASK) == RXCOMM && rmsg->rm_Args[0]) {
+                rc = ap_rexx_dispatch(app, (const char *)rmsg->rm_Args[0], res, sizeof(res));
+            }
+            rmsg->rm_Result1 = (LONG)rc;
+            if (rc == AP_REXX_OK && (rmsg->rm_Action & RXFF_RESULT) && res[0]) {
+                rmsg->rm_Result2 = (LONG)CreateArgstring((CONST_STRPTR)res, (ULONG)strlen(res));
+            } else {
+                rmsg->rm_Result2 = 0;
+            }
+            ReplyMsg((struct Message *)rmsg);
+        }
+    }
+}
+
+static void amiga_rexx_close(ApAmigaCtx *ctx)
+{
+    struct RexxMsg *rmsg;
+    if (!ctx->rexx_port) return;
+
+    /* Wait for any pending outgoing RexxMast script replies */
+    while (ctx->rexx_pending > 0) {
+        WaitPort(ctx->rexx_port);
+        while ((rmsg = (struct RexxMsg *)GetMsg(ctx->rexx_port)) != NULL) {
+            if (rmsg->rm_Node.mn_Node.ln_Type == NT_REPLYMSG) {
+                if (rmsg->rm_Args[0]) DeleteArgstring((UBYTE *)rmsg->rm_Args[0]);
+                DeleteRexxMsg(rmsg);
+                if (ctx->rexx_pending > 0) ctx->rexx_pending--;
+            } else {
+                rmsg->rm_Result1 = RC_FATAL;
+                rmsg->rm_Result2 = 0;
+                ReplyMsg((struct Message *)rmsg);
+            }
+        }
+    }
+
+    Forbid();
+    RemPort(ctx->rexx_port);
+    while ((rmsg = (struct RexxMsg *)GetMsg(ctx->rexx_port)) != NULL) {
+        rmsg->rm_Result1 = RC_FATAL;
+        rmsg->rm_Result2 = 0;
+        ReplyMsg((struct Message *)rmsg);
+    }
+    Permit();
+
+    DeleteMsgPort(ctx->rexx_port);
+    ctx->rexx_port = NULL;
+}
+
 int ap_plat_run(ApApp *app)
 {
     ApAmigaCtx ctx;
@@ -579,6 +707,7 @@ int ap_plat_run(ApApp *app)
     AslBase       = OpenLibrary((CONST_STRPTR)"asl.library", 38);
     IFFParseBase  = OpenLibrary((CONST_STRPTR)"iffparse.library", 37);
     DataTypesBase = OpenLibrary((CONST_STRPTR)"datatypes.library", 39);
+    RexxSysBase   = (struct RxsLib *)OpenLibrary((CONST_STRPTR)"rexxsyslib.library", 36);
 
     if (!IntuitionBase || !GfxBase || !GadToolsBase) {
         printf("AiPage 2.0 requires AmigaOS 3.1+ (Kickstart v39+).\n");
@@ -645,7 +774,9 @@ int ap_plat_run(ApApp *app)
     app->plat_dt_load_picture     = amiga_dt_load_picture;
     app->plat_dt_load_text        = amiga_dt_load_text;
     app->plat_dt_load_clip_picture= amiga_dt_load_clip_picture;
+    app->plat_rexx_exec           = amiga_rexx_exec;
 
+    amiga_rexx_open(app, &ctx);
     setup_toolbar_lib(app, &ctx);
 
     app->win_w = ctx.window->Width - ctx.window->BorderLeft - ctx.window->BorderRight;
@@ -656,11 +787,17 @@ int ap_plat_run(ApApp *app)
 
     while (app->running) {
         struct IntuiMessage *im;
+        ULONG win_mask  = 1UL << ctx.window->UserPort->mp_SigBit;
+        ULONG rexx_mask = ctx.rexx_port ? (1UL << ctx.rexx_port->mp_SigBit) : 0UL;
+        ULONG sigs;
         if (app->dirty_render) {
             ap_render_app(app);
             present_fb(app, &ctx);
         }
-        WaitPort(ctx.window->UserPort);
+        sigs = Wait(win_mask | rexx_mask);
+        if (rexx_mask && (sigs & rexx_mask)) {
+            amiga_rexx_drain(app, &ctx);
+        }
         while ((im = (struct IntuiMessage *)GetMsg(ctx.window->UserPort)) != NULL) {
             ULONG cls = im->Class;
             UWORD code = im->Code;
@@ -728,6 +865,7 @@ int ap_plat_run(ApApp *app)
     }
 
 cleanup:
+    amiga_rexx_close(&ctx);
     if (ToolbarBase && ctx.window) {
         if (ctx.tb_top) {
             fw_tb_DetachWindow(ToolbarBase, ctx.window, TB_DOCK_TOP);
@@ -743,6 +881,7 @@ cleanup:
     if (ctx.visual_info) FreeVisualInfo(ctx.visual_info);
     if (ctx.screen) UnlockPubScreen(NULL, ctx.screen);
     free(ctx.chunky_buf);
+    if (RexxSysBase)   CloseLibrary((struct Library *)RexxSysBase);
     if (ToolbarBase)   CloseLibrary(ToolbarBase);
     if (DataTypesBase) CloseLibrary(DataTypesBase);
     if (IFFParseBase)  CloseLibrary(IFFParseBase);

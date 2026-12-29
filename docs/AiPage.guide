@@ -17,7 +17,8 @@
    @{" 5. Clipboard & DataTypes        " link CLIPDT}
    @{" 6. Saving & Exporting (PDF/DOCX)" link EXPORT}
    @{" 7. UK English Spell Checker     " link SPELL}
-   @{" 8. CLI & Workbench ToolTypes    " link CLI}
+   @{" 8. Full ARexx Host & Macros     " link AREXX}
+   @{" 9. CLI & Workbench ToolTypes    " link CLI}
 
 @endnode
 
@@ -32,6 +33,7 @@ Key capabilities:
  - Multi-page layouts with Odd/Even Template (Master) Pages
  - TrueType, OpenType, Compugraphic Intellifont & Intuition/WB fonts
  - UK English Spell Checker with Live (in-work) and Post-work modes
+ - Full ARexx host port (AIPAGE.1) with 60+ commands & Rexx/ macros
  - Amiga IFF Clipboard (units 0-9) and DataTypes import/export
  - Native IFF FORM AIPG format, PDF 1.4 (Doc/Sheet/Selection),
    Microsoft Word (.docx), and Enhanced RTF (.rtf)
@@ -106,12 +108,27 @@ flagged with direct British English suggestions.
  - Speller Keys: 1-5 Replace | I Ignore | L Learn | N Next | Esc Close.
 @endnode
 
+@node AREXX "Full ARexx Host & Macros (AIPAGE.1)"
+AiPage 2.0 registers a native AmigaOS ARexx public port named AIPAGE.1
+(auto-incrementing AIPAGE.2..99, or custom via --rexx-port / REXXPORT).
+Supports OPTIONS RESULTS (RC=0/5/10/20 + RESULT argstrings).
+
+Launch macros via Project -> Run ARexx Macro... (Amiga-R) or CLI
+--rexx <script.rexx>. Example scripts are bundled in Rexx/:
+  Rexx/CreateNewsletter.rexx  - Builds 2-column UK newsletter
+  Rexx/BatchExportPDF.rexx    - Exports PDF, DOCX, and RTF
+  Rexx/UKSpellAudit.rexx      - Runs post-work UK spell audit
+
+Send 'HELP' to AIPAGE.1 for the full list of 60+ ARexx commands.
+@endnode
+
 @node CLI "CLI & Workbench ToolTypes"
 Workbench ToolTypes in AiPage.info:
   SCREEN=WB|RTG|AGA, WIDTH=960, HEIGHT=680, TABBEDBARS=YES|NO,
   TOOLBAR=YES|NO, WINMENU=YES|NO, ZOOM=100, DPI=96, CLIPUNIT=0..9,
   DOCDRAWER=Documents, GFXDRAWER=ClipArt, FONTDRAWER=Fonts,
-  DICTDRAWER=Dictionaries, LIVESPELL=YES|NO, STACK=262144
+  DICTDRAWER=Dictionaries, REXXDRAWER=Rexx, REXXPORT=AIPAGE.1,
+  LIVESPELL=YES|NO, STACK=262144
 
 CLI options:
   AiPage --export-pdf out.pdf doc.aipg
@@ -119,5 +136,6 @@ CLI options:
   AiPage --export-pdf-sel box.pdf doc.aipg
   AiPage --export-docx out.docx doc.aipg
   AiPage --live-spell / --post-spell / --spell doc.aipg
+  AiPage --rexx Rexx/CreateNewsletter.rexx / --rexx-cmd "INFO"
   AiPage --list-fonts
 @endnode

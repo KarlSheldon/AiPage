@@ -10,7 +10,8 @@ HOST_FLAGS  := -O2 -std=c99 -D_DEFAULT_SOURCE $(COMMON_WARN)
 
 CORE_SRC  := src/doc.c src/outline_font.c src/zip_codec.c src/ilbm.c \
              src/io_aipg.c src/export_pdf.c src/export_word.c \
-             src/datatypes_io.c src/clipboard.c src/spell.c src/render.c src/ui.c
+             src/datatypes_io.c src/clipboard.c src/spell.c src/arexx.c \
+             src/render.c src/ui.c
 AMIGA_SRC := $(CORE_SRC) src/amiga_plat.c src/main.c
 HOST_SRC  := $(CORE_SRC) src/host_plat.c src/main.c
 TEST_SRC  := $(CORE_SRC) src/host_plat.c tests/test_aipage.c

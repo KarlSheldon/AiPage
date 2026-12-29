@@ -473,6 +473,7 @@ int ap_prefs_save(const ApPrefs *p, const char *path)
     fprintf(fp, "GFX_DRAWER=%s\n", p->gfx_drawer);
     fprintf(fp, "FONT_DRAWER=%s\n", p->font_drawer);
     fprintf(fp, "DICT_DRAWER=%s\n", p->dict_drawer);
+    fprintf(fp, "REXX_DRAWER=%s\n", p->rexx_drawer);
     fclose(fp);
     return 1;
 }
@@ -511,6 +512,7 @@ int ap_prefs_load(ApPrefs *p, const char *path)
         else if (strcmp(line, "GFX_DRAWER") == 0) fw_strlcpy(p->gfx_drawer, eq, sizeof(p->gfx_drawer));
         else if (strcmp(line, "FONT_DRAWER") == 0) fw_strlcpy(p->font_drawer, eq, sizeof(p->font_drawer));
         else if (strcmp(line, "DICT_DRAWER") == 0) fw_strlcpy(p->dict_drawer, eq, sizeof(p->dict_drawer));
+        else if (strcmp(line, "REXX_DRAWER") == 0) fw_strlcpy(p->rexx_drawer, eq, sizeof(p->rexx_drawer));
     }
     if (p->active_tab < 0 || p->active_tab >= AP_TAB_COUNT) p->active_tab = AP_TAB_TOOLS;
     fclose(fp);

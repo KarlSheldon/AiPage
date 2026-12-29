@@ -35,6 +35,7 @@ void ap_app_init(ApApp *app)
     app->running = 1;
     app->dirty_render = 1;
     app->dirty_chrome = 1;
+    fw_strlcpy(app->rexx_port_name, "AIPAGE.1", sizeof(app->rexx_port_name));
     fw_strlcpy(app->status_msg, "Ready - AiPage 2.0 (Amiga 68060)", sizeof(app->status_msg));
 }
 
@@ -205,6 +206,8 @@ static void trigger_file_op(ApApp *app, int dlg_kind, int is_save,
                 return;
             }
             fw_strlcpy(err, "Unsupported or unreadable font file", sizeof(err));
+        } else if (dlg_kind == AP_DLG_REXX_RUN) {
+            ok = ap_rexx_exec_file(app, path, err, sizeof(err));
         }
         if (ok) ap_set_status(app, "%s: %s", title, path);
         else ap_set_status(app, "Error: %s", err[0] ? err : "Operation failed");
@@ -288,6 +291,9 @@ void ap_exec_cmd(ApApp *app, int cmd)
         break;
     case AP_CMD_IMPORT_TEXT:
         trigger_file_op(app, AP_DLG_IMPORT_TEXT, 0, "Import Text / Article (FTXT/TXT)", app->prefs.doc_drawer, "");
+        break;
+    case AP_CMD_REXX_RUN:
+        trigger_file_op(app, AP_DLG_REXX_RUN, 0, "Run ARexx Macro (.rexx)", app->prefs.rexx_drawer, "");
         break;
     case AP_CMD_DOC_INFO:
         app->dlg_kind = AP_DLG_INFO;
@@ -906,6 +912,7 @@ void ap_handle_key(ApApp *app, int key, char ch, uint32_t mods)
                 else if (kind == AP_DLG_IMPORT_ANY) ok = ap_dt_import_any(app, app->dlg_input, err, sizeof(err));
                 else if (kind == AP_DLG_EXPORT_DT) ok = ap_dt_export_graphic(app, sel, app->dlg_input, err, sizeof(err));
                 else if (kind == AP_DLG_OPEN_FONT) ok = (fw_fonts_open_file(app->dlg_input) >= 0);
+                else if (kind == AP_DLG_REXX_RUN) ok = ap_rexx_exec_file(app, app->dlg_input, err, sizeof(err));
                 ap_set_status(app, ok ? "Completed: %s" : "Error: %s", ok ? app->dlg_input : err);
             }
         } else if (ch >= 32 && ch < 127) {

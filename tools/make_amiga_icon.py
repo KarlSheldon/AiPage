@@ -137,6 +137,8 @@ def main():
         "GFXDRAWER=ClipArt",
         "FONTDRAWER=Fonts",
         "DICTDRAWER=Dictionaries",
+        "REXXDRAWER=Rexx",
+        "REXXPORT=AIPAGE.1",
         "LIVESPELL=YES",
         "STACK=262144",
     ]
@@ -145,7 +147,7 @@ def main():
                       draw_aipage_icon(48, 36, True),
                       tooltypes=tooltypes)
 
-    for drawer in ("Documents", "ClipArt", "Fonts", "Dictionaries", "Prefs"):
+    for drawer in ("Documents", "ClipArt", "Fonts", "Dictionaries", "Rexx", "Prefs"):
         os.makedirs(os.path.join(support_dir, drawer), exist_ok=True)
         write_disk_object(os.path.join(support_dir, drawer + ".info"), 2, 48, 30,
                           draw_drawer_icon(48, 30, False),

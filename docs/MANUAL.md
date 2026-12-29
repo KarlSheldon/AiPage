@@ -61,3 +61,18 @@ AiPage 2.0 includes a native MC68060-optimised **British English** spell checker
 - **Post-Work Manual Mode (`UK:Post`)**: Click `UK:Live` on the status bar, click `Live` on the `File & View` toolbar, toggle `Edit → Live Spell Check (UK)`, or launch with `--post-spell`. Live squiggles stay off until you trigger a post-work pass via `Edit → Check Spelling (Post-Work)…` (`Amiga-L`), the `Spell` toolbar button, or the `Chk` status-bar button.
 - **Interactive UK Speller Dialog**: Steps through every flagged word across all pages, highlighting the page and text box. Press `1`–`5` to replace (preserving initial capitalisation), `I` to ignore for the session, `L` to learn into `Dictionaries/User.dict`, `N` / `Enter` to skip to the next word, or `Esc` to close. Use `Edit → Clear Spell Marks` to hide post-work underlines.
 - **CLI Batch Check**: Run `AiPage --spell document.aipg` to print all UK spelling issues and suggestions to stdout.
+
+## 8. Full ARexx Support (`AIPAGE.1`)
+
+AiPage 2.0 opens a native AmigaOS ARexx host port (`AIPAGE.1`, or `AIPAGE.2`… for multiple instances, overridable via `--rexx-port <name>` or `REXXPORT=` ToolType) using `rexxsyslib.library` v36+. External ARexx scripts can address `AIPAGE.1` with `OPTIONS RESULTS` to automate layout, typography, UK spell audits, and batch publishing.
+
+- **Running Macros**: Choose **Project → Run ARexx Macro…** (`Amiga-R`) to launch any `.rexx` script from `Rexx/` via `RexxMast` (with automatic built-in script runner fallback). From Shell/CLI, use `--rexx <script.rexx>` or `--rexx-cmd "<command>"`.
+- **Command Categories (60+ commands)**:
+  - **Document**: `VERSION`, `PORTNAME`, `STATUS`, `NEW`, `OPEN`, `SAVE`, `SAVEAS`, `INFO`, `QUIT`
+  - **Pages**: `ADDPAGE`, `DELETEPAGE`, `GOTOPAGE`, `GETPAGE`, `PAGECOUNT`, `PAGESIZE`, `COLUMNS`, `TEMPLATE`
+  - **Boxes**: `ADDBOX`, `SELECTBOX`, `GETBOX`, `BOXCOUNT`, `BOXINFO`, `MOVEBOX`, `RESIZEBOX`, `DELETEBOX`, `CLONEBOX`, `BOXFRONT`, `BOXBACK`, `LOCKBOX`, `WRAPBOX`, `LINKBOX`, `UNLINKBOX`, `BOXFILL`, `BOXBORDER`
+  - **Typography**: `SETTEXT`, `INSERTTEXT`, `GETTEXT`, `FONT`, `LOADFONT`, `FONTCOUNT`, `FONTLIST`, `FONTSIZE`, `STYLE`, `ALIGN`, `LEADING`, `TEXTCOLOR`/`TEXTCOLOUR`, `STYLETAG`
+  - **Clipboard & DataTypes**: `CUT`, `COPY`, `PASTE`, `CLIPUNIT`, `UNDO`, `IMPORT`, `IMPORTGFX`, `IMPORTTEXT`
+  - **Export**: `EXPORTPDF <path> [DOC|PAGE|SEL]`, `EXPORTDOCX`, `EXPORTRTF`, `EXPORTDT`, `SCREENSHOT`
+  - **View & UK Spell**: `ZOOM`, `DPI`, `ASPECT`, `GRID`, `SNAP`, `RULERS`, `TAB`, `TOOLBARS`, `SPELLMODE`, `SPELLCHECK`, `SPELLWORD`, `SPELLLEARN`, `SPELLCLEAR`
+- **Bundled Examples (`Rexx/`)**: `CreateNewsletter.rexx`, `BatchExportPDF.rexx`, and `UKSpellAudit.rexx`.

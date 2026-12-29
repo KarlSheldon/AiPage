@@ -21,6 +21,10 @@ Uses **`toolbar.library` v47.1** (window-attached menus and docked action toolba
   - **Live (In-Work) Mode** (`UK:Live` / `Live` toolbar button / `Edit → Live Spell Check (UK)`): Draws crisp red wavy squiggle underlines beneath misspelled or non-UK words inside text blocks as you type and edit.
   - **Post-Work (Manual) Mode** (`UK:Post` / `--post-spell`): Disables live underlines while writing, and lets you run a full-document pass on demand via `Edit → Check Spelling (Post-Work)…`, the `Spell` toolbar icon, or the status-bar `Chk` button. Opens the interactive **UK Speller** dialog (`1–5` Replace with capitalisation preserved, `I` Ignore, `L` Learn to `User.dict`, `N` Next, `Esc` Close).
   - Preference persisted via `LIVE_SPELL=1|0` and `DICT_DRAWER=Dictionaries` in `Prefs/AiPage.prefs`.
+- **Full ARexx Host & Macro Scripting (`AIPAGE.1`)**:
+  - Native AmigaOS **`rexxsyslib.library` v36+** public ARexx host port (`AIPAGE.1`, auto-incrementing `AIPAGE.2`… or custom via `--rexx-port` / `REXXPORT=` ToolType), integrated into the `Wait()` event loop with `OPTIONS RESULTS` (`CreateArgstring`) support and standard return codes (`0` OK, `5` Warn, `10` Error, `20` Fatal).
+  - **60+ ARexx Commands** covering documents (`NEW`, `OPEN`, `SAVE`, `INFO`, `QUIT`), pages & templates (`ADDPAGE`, `DELETEPAGE`, `GOTOPAGE`, `PAGESIZE`, `COLUMNS`, `TEMPLATE`), boxes (`ADDBOX`, `SELECTBOX`, `BOXINFO`, `MOVEBOX`, `RESIZEBOX`, `CLONEBOX`, `LINKBOX`, `BOXFILL`, `BOXBORDER`), typography (`SETTEXT`, `INSERTTEXT`, `GETTEXT`, `FONT`, `LOADFONT`, `FONTSIZE`, `STYLE`, `ALIGN`, `TEXTCOLOUR`, `STYLETAG`), clipboard & DataTypes (`CUT`, `COPY`, `PASTE`, `IMPORT`, `IMPORTGFX`, `IMPORTTEXT`), export (`EXPORTPDF`, `EXPORTDOCX`, `EXPORTRTF`, `EXPORTDT`, `SCREENSHOT`), scaling (`ZOOM`, `DPI`, `ASPECT`), and UK spell checking (`SPELLMODE`, `SPELLCHECK`, `SPELLWORD`, `SPELLLEARN`).
+  - Run macros directly from **Project → Run ARexx Macro…** (`Amiga-R`, dispatches to `RexxMast` on AmigaOS with built-in fallback interpreter) or via CLI (`--rexx <script.rexx>`, `--rexx-cmd "<cmd>"`). Includes 3 ready-to-run macros in `Rexx/` (`CreateNewsletter.rexx`, `BatchExportPDF.rexx`, `UKSpellAudit.rexx`).
 - **Enhanced Display Scaling**:
   - Smooth 25%–400% zoom steps (`25, 33, 50, 67, 75, 100, 125, 150, 200, 300, 400%`), **Fit Page Width** (`FW`), **Fit Whole Page** (`FP`), **Fit Selection** (`FS`), and cursor/viewport-centered zooming.
   - DPI-aware X/Y scaling (`72 / 96 / 120 / 144 DPI` presets + automatic Amiga AGA/PAL/NTSC non-laced **2:1 pixel aspect ratio** correction, persisted via `DPI` and `ASPECT_2X` in `Prefs/AiPage.prefs`).
@@ -78,6 +82,9 @@ AiPage [options] [document.aipg]
   --live-spell                Enable live UK English in-work spell checking
   --post-spell / --manual-spell  Use post-work manual UK spell checking
   --spell                     Run post-work UK English spell check and exit
+  --rexx-port <name>          Override ARexx host port name (default AIPAGE.1)
+  --rexx <script.rexx>        Execute ARexx script against document
+  --rexx-cmd "<cmd>"          Execute an ARexx command (up to 8x)
   --dump <out.ppm>            Render WYSIWYG workspace screenshot to PPM
   --info                      Print document summary and exit
   --version                   Print version and target info

@@ -1531,7 +1531,10 @@ static void render_dialog(ApApp *app)
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 102, "- TrueType, OpenType, Intellifont & Workbench fonts", 0xFF283040U);
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 120, "- Amiga IFF Clipboard & DataTypes import/export", 0xFF283040U);
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 138, "- Native IFF AIPG, PDF 1.4, Word .docx & UK Speller", 0xFF283040U);
-        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 170, "Built with m68k-amigaos-gcc (-m68060 -m68881)", 0xFF4A5464U);
+        snprintf(line, sizeof(line), "- Full ARexx Host Port: %s (60+ commands)",
+                 app->rexx_port_name[0] ? app->rexx_port_name : "AIPAGE.1");
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 156, line, 0xFF283040U);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 178, "Built with m68k-amigaos-gcc (-m68060 -m68881)", 0xFF4A5464U);
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + dh - 26, "Press Enter or Esc to close", 0xFF1A4684U);
     } else if (app->dlg_kind == AP_DLG_HELP) {
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + 38, "Tools: Ptr=Move/Resize, Text=Edit Block, TBox/GBox=Draw", 0xFF141820U);
@@ -1541,6 +1544,7 @@ static void render_dialog(ApApp *app)
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + 118, "Export: PDF (Doc/Page/Selection), Word .docx, RTF, DT.", 0xFF141820U);
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + 138, "Fonts: Load .ttf/.otf/.type/.otag or Amiga WB .font.", 0xFF141820U);
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + 158, "UK Spell: Toggle UK:Live / UK:Post or click Spell/Chk.", 0xFF141820U);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + 178, "ARexx: Project -> Run ARexx Macro... (Port: AIPAGE.1)", 0xFF141820U);
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + dh - 26, "Press Enter or Esc to close", 0xFF1A4684U);
     } else if (app->dlg_kind == AP_DLG_INFO) {
         int p, total_boxes = 0, text_boxes = 0, gfx_boxes = 0;
@@ -1564,6 +1568,9 @@ static void render_dialog(ApApp *app)
         snprintf(line, sizeof(line), "UK Spell: %s (%d dict words)",
                  app->prefs.live_spell ? "Live (in-work)" : "Post-work (manual)", ap_spell_dict_count());
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 130, line, 0xFF141820U);
+        snprintf(line, sizeof(line), "ARexx Host Port: %s",
+                 app->rexx_port_name[0] ? app->rexx_port_name : "AIPAGE.1");
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 152, line, 0xFF1A4684U);
         fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + dh - 26, "Press Enter or Esc to close", 0xFF1A4684U);
     } else if (app->dlg_kind == AP_DLG_PAGE_SETUP) {
         const ApPage *pg = ap_doc_active_page_c(&app->doc);

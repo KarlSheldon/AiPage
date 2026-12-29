@@ -271,6 +271,67 @@ int main(void)
         ap_spell_shutdown();
     }
 
+    /* 12. Full ARexx Host Command Dispatcher & Script Runner */
+    {
+        char res[512];
+        int rc;
+
+        ap_spell_init("support/Dictionaries");
+        rc = ap_rexx_dispatch(app, "VERSION", res, sizeof(res));
+        CHECK(rc == AP_REXX_OK && strstr(res, "AiPage 2.0") != NULL,
+              "ARexx VERSION returns AiPage 2.0 identifier");
+        rc = ap_rexx_dispatch(app, "PORTNAME", res, sizeof(res));
+        CHECK(rc == AP_REXX_OK && strcmp(res, "AIPAGE.1") == 0,
+              "ARexx PORTNAME returns AIPAGE.1");
+
+        CHECK(ap_rexx_dispatch(app, "NEW", res, sizeof(res)) == AP_REXX_OK &&
+              ap_rexx_dispatch(app, "PAGESIZE A4", res, sizeof(res)) == AP_REXX_OK &&
+              ap_rexx_dispatch(app, "COLUMNS 2", res, sizeof(res)) == AP_REXX_OK,
+              "ARexx NEW / PAGESIZE A4 / COLUMNS 2");
+
+        rc = ap_rexx_dispatch(app, "ADDBOX TEXT 540 540 4800 900", res, sizeof(res));
+        CHECK(rc == AP_REXX_OK && atoi(res) > 0, "ARexx ADDBOX TEXT creates box and returns ID");
+        CHECK(ap_rexx_dispatch(app, "BOXFILL NAVY", res, sizeof(res)) == AP_REXX_OK &&
+              ap_rexx_dispatch(app, "TEXTCOLOUR WHITE", res, sizeof(res)) == AP_REXX_OK &&
+              ap_rexx_dispatch(app, "FONTSIZE 20", res, sizeof(res)) == AP_REXX_OK &&
+              ap_rexx_dispatch(app, "STYLE BOLD", res, sizeof(res)) == AP_REXX_OK &&
+              ap_rexx_dispatch(app, "ALIGN CENTRE", res, sizeof(res)) == AP_REXX_OK &&
+              ap_rexx_dispatch(app, "SETTEXT ARexx Automated Headline", res, sizeof(res)) == AP_REXX_OK,
+              "ARexx typography & text styling commands");
+
+        rc = ap_rexx_dispatch(app, "GETTEXT", res, sizeof(res));
+        CHECK(rc == AP_REXX_OK && strcmp(res, "ARexx Automated Headline") == 0,
+              "ARexx GETTEXT returns updated box text");
+
+        rc = ap_rexx_dispatch(app, "SPELLWORD color", res, sizeof(res));
+        CHECK(rc == AP_REXX_WARN && strncmp(res, "ERR:colour", 10) == 0,
+              "ARexx SPELLWORD flags US 'color' and suggests 'colour'");
+        rc = ap_rexx_dispatch(app, "SPELLWORD colour", res, sizeof(res));
+        CHECK(rc == AP_REXX_OK && strcmp(res, "OK") == 0,
+              "ARexx SPELLWORD accepts UK 'colour'");
+
+        CHECK(ap_rexx_dispatch(app, "ZOOM 125", res, sizeof(res)) == AP_REXX_OK && strcmp(res, "125") == 0 &&
+              ap_rexx_dispatch(app, "DPI 120", res, sizeof(res)) == AP_REXX_OK && app->prefs.dpi == 120 &&
+              ap_rexx_dispatch(app, "ASPECT 2:1", res, sizeof(res)) == AP_REXX_OK && app->prefs.aspect_2x == 1,
+              "ARexx ZOOM / DPI / ASPECT scaling commands");
+
+        CHECK(ap_rexx_dispatch(app, "EXPORTPDF build/host/rexx_test.pdf DOC", res, sizeof(res)) == AP_REXX_OK &&
+              ap_rexx_dispatch(app, "EXPORTDOCX build/host/rexx_test.docx", res, sizeof(res)) == AP_REXX_OK &&
+              ap_rexx_dispatch(app, "SAVE build/host/rexx_test.aipg", res, sizeof(res)) == AP_REXX_OK,
+              "ARexx EXPORTPDF / EXPORTDOCX / SAVE commands");
+
+        /* Run bundled CreateNewsletter.rexx script end-to-end */
+        CHECK(ap_rexx_exec_file(app, "support/Rexx/CreateNewsletter.rexx", err, sizeof(err)) &&
+              app->doc.pages[0].box_count == 3 &&
+              app->doc.pages[0].boxes[1].next_link_id == app->doc.pages[0].boxes[2].id,
+              "Executed CreateNewsletter.rexx macro (3 boxes + linked columns + UK spell audit)");
+
+        CHECK(ap_rexx_dispatch(app, "NO_SUCH_COMMAND", res, sizeof(res)) == AP_REXX_ERROR,
+              "Unknown ARexx command returns RC=10 (AP_REXX_ERROR)");
+
+        ap_spell_shutdown();
+    }
+
     fw_fonts_shutdown();
     ap_app_free(app);
     free(app);

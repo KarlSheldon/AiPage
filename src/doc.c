@@ -136,6 +136,7 @@ void ap_prefs_defaults(ApPrefs *p)
     fw_strlcpy(p->gfx_drawer,  "ClipArt",      sizeof(p->gfx_drawer));
     fw_strlcpy(p->font_drawer, "Fonts",        sizeof(p->font_drawer));
     fw_strlcpy(p->dict_drawer, "Dictionaries", sizeof(p->dict_drawer));
+    fw_strlcpy(p->rexx_drawer, "Rexx",         sizeof(p->rexx_drawer));
 }
 
 /* ==================== Box & Page Helpers ==================== */

@@ -222,6 +222,66 @@ def make_uk_dictionary(support_dir):
     return len(uk_words)
 
 
+def make_rexx_scripts(support_dir):
+    """Create bundled ARexx macro scripts in Rexx/ drawer."""
+    rdir = os.path.join(support_dir, "Rexx")
+    os.makedirs(rdir, exist_ok=True)
+
+    with open(os.path.join(rdir, "CreateNewsletter.rexx"), "w", encoding="ascii") as f:
+        f.write(
+            "/* AiPage 2.0 ARexx Macro: Create a 2-column UK English Newsletter */\n"
+            "OPTIONS RESULTS\n"
+            "ADDRESS 'AIPAGE.1'\n\n"
+            "'NEW'\n"
+            "'PAGESIZE A4'\n"
+            "'COLUMNS 2'\n"
+            "'ADDBOX TEXT 540 540 4873 720'\n"
+            "hdr = RESULT\n"
+            "'BOXFILL NAVY'\n"
+            "'TEXTCOLOUR WHITE'\n"
+            "'FONTSIZE 24'\n"
+            "'STYLE BOLD'\n"
+            "'ALIGN CENTRE'\n"
+            "'SETTEXT AMIGA 68060 DESKTOP PUBLISHING GAZETTE'\n\n"
+            "'ADDBOX TEXT 540 1440 2340 4800'\n"
+            "col1 = RESULT\n"
+            "'FONTSIZE 11'\n"
+            "'SETTEXT Automated via ARexx on AmigaOS. Colour, centre, and typography verified in British English.'\n\n"
+            "'ADDBOX TEXT 3073 1440 2340 4800'\n"
+            "col2 = RESULT\n"
+            "'LINKBOX ' || col1 || ' ' || col2\n"
+            "'SPELLCHECK'\n"
+            "errs = RESULT\n"
+            "SAY 'Newsletter built! UK spelling issues: ' || errs\n"
+            "EXIT\n"
+        )
+
+    with open(os.path.join(rdir, "BatchExportPDF.rexx"), "w", encoding="ascii") as f:
+        f.write(
+            "/* AiPage 2.0 ARexx Macro: Batch Export to PDF, Word .docx, and RTF */\n"
+            "OPTIONS RESULTS\n"
+            "ADDRESS 'AIPAGE.1'\n\n"
+            "'EXPORTPDF RAM:AiPage_Batch.pdf DOC'\n"
+            "'EXPORTDOCX RAM:AiPage_Batch.docx'\n"
+            "'EXPORTRTF RAM:AiPage_Batch.rtf'\n"
+            "'STATUS Batch ARexx export complete (PDF + DOCX + RTF)'\n"
+            "EXIT\n"
+        )
+
+    with open(os.path.join(rdir, "UKSpellAudit.rexx"), "w", encoding="ascii") as f:
+        f.write(
+            "/* AiPage 2.0 ARexx Macro: Post-Work UK English Spell Audit */\n"
+            "OPTIONS RESULTS\n"
+            "ADDRESS 'AIPAGE.1'\n\n"
+            "'SPELLMODE POST'\n"
+            "'SPELLCHECK'\n"
+            "errs = RESULT\n"
+            "SAY 'UK English Post-Work Audit finished: ' || errs || ' issue(s)'\n"
+            "EXIT\n"
+        )
+    return 3
+
+
 def main():
     support_dir = sys.argv[1] if len(sys.argv) > 1 else "support"
     fonts_dir = os.path.join(support_dir, "Fonts")
@@ -237,14 +297,15 @@ def main():
     make_intellifont_pair(fonts_dir, "CG_Times")
     copied = copy_system_outline_fonts(fonts_dir)
     n_uk = make_uk_dictionary(support_dir)
+    n_rexx = make_rexx_scripts(support_dir)
 
     make_sample_bmp(os.path.join(clip_dir, "AmigaBanner.bmp"))
     with open(os.path.join(prefs_dir, "AiPage.prefs"), "w") as f:
-        f.write("# AiPage 2.0 Default Preferences\nTABBED_TOOLBARS=1\nACTIVE_TAB=1\nSHOW_RULERS=1\nSHOW_GRID=1\nDPI=96\nLIVE_SPELL=1\n")
+        f.write("# AiPage 2.0 Default Preferences\nTABBED_TOOLBARS=1\nACTIVE_TAB=1\nSHOW_RULERS=1\nSHOW_GRID=1\nDPI=96\nLIVE_SPELL=1\nREXX_DRAWER=Rexx\n")
     with open(os.path.join(docs_dir, "Welcome_Article.txt"), "w") as f:
         f.write("AiPage 2.0 Sample Article\n\nImport this text file into any Text Box via Project -> Import -> Text / Article.\n")
 
-    print(f"Generated support assets in {support_dir} (fonts: {copied}, UK dict: {n_uk} words)")
+    print(f"Generated support assets in {support_dir} (fonts: {copied}, UK dict: {n_uk} words, ARexx scripts: {n_rexx})")
 
 
 if __name__ == "__main__":

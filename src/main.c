@@ -31,6 +31,9 @@ static void print_help(void)
         "  --live-spell                Enable live UK English in-work spell checking\n"
         "  --post-spell / --manual-spell  Use post-work manual UK spell checking\n"
         "  --spell                     Run post-work UK English spell check and exit\n"
+        "  --rexx-port <name>          Override ARexx host port name (default AIPAGE.1)\n"
+        "  --rexx <script.rexx>        Execute ARexx script against document\n"
+        "  --rexx-cmd \"<cmd>\"          Execute an ARexx command (up to 8x)\n"
         "  --dump <out.ppm>            Render WYSIWYG workspace screenshot to PPM\n"
         "  --info                      Print document summary and exit\n"
         "  --version                   Print version and target info\n"
@@ -53,7 +56,14 @@ static void parse_args(ApApp *app, int argc, char **argv)
         else if (strcmp(a, "--live-spell") == 0) app->opts.spell_override = 1;
         else if (strcmp(a, "--manual-spell") == 0 || strcmp(a, "--post-spell") == 0) app->opts.spell_override = 0;
         else if (strcmp(a, "--spell") == 0) app->opts.run_spell = 1;
-        else if (strcmp(a, "--tab") == 0 && i + 1 < argc) {
+        else if (strcmp(a, "--rexx-port") == 0 && i + 1 < argc) {
+            fw_strlcpy(app->opts.rexx_port, argv[++i], sizeof(app->opts.rexx_port));
+        } else if (strcmp(a, "--rexx") == 0 && i + 1 < argc) {
+            fw_strlcpy(app->opts.rexx_script, argv[++i], sizeof(app->opts.rexx_script));
+        } else if (strcmp(a, "--rexx-cmd") == 0 && i + 1 < argc) {
+            if (app->opts.rexx_cmd_count < 8)
+                fw_strlcpy(app->opts.rexx_cmds[app->opts.rexx_cmd_count++], argv[++i], 256);
+        } else if (strcmp(a, "--tab") == 0 && i + 1 < argc) {
             const char *t = argv[++i];
             if (fw_strcasecmp(t, "file") == 0) app->opts.initial_tab = AP_TAB_FILE;
             else if (fw_strcasecmp(t, "tools") == 0) app->opts.initial_tab = AP_TAB_TOOLS;
@@ -139,6 +149,7 @@ int main(int argc, char **argv)
     if (app->opts.dpi_override > 0)     app->prefs.dpi = app->opts.dpi_override;
     if (app->opts.aspect_override >= 0) app->prefs.aspect_2x = app->opts.aspect_override;
     if (app->opts.spell_override >= 0)  app->prefs.live_spell = app->opts.spell_override;
+    if (app->opts.rexx_port[0])         fw_strlcpy(app->rexx_port_name, app->opts.rexx_port, sizeof(app->rexx_port_name));
     if (app->opts.win_w > 0)            app->win_w = app->opts.win_w;
     if (app->opts.win_h > 0)            app->win_h = app->opts.win_h;
     if (app->opts.zoom_pct > 0)         app->zoom_pct = app->opts.zoom_pct;
@@ -201,13 +212,31 @@ int main(int argc, char **argv)
             rc = 1;
         }
     }
+    if (app->opts.rexx_script[0]) {
+        char err[160] = "";
+        if (!ap_rexx_exec_file(app, app->opts.rexx_script, err, sizeof(err))) {
+            fprintf(stderr, "ARexx script error: %s\n", err);
+            rc = 1;
+        }
+        did_cli_op = 1;
+    }
+    for (i = 0; i < app->opts.rexx_cmd_count; i++) {
+        char res[512];
+        int rrc = ap_rexx_dispatch(app, app->opts.rexx_cmds[i], res, sizeof(res));
+        if (res[0]) printf("%s\n", res);
+        if (rrc >= AP_REXX_ERROR) {
+            fprintf(stderr, "ARexx command failed (RC=%d): %s\n", rrc, app->opts.rexx_cmds[i]);
+            rc = 1;
+        }
+        did_cli_op = 1;
+    }
 
     if (app->opts.show_info) {
-        printf("AiPage %s Document: %s\n  Pages: %d\n  Active Page Boxes: %d\n  UK Spell Mode: %s (%d dict words)\n",
+        printf("AiPage %s Document: %s\n  Pages: %d\n  Active Page Boxes: %d\n  UK Spell Mode: %s (%d dict words)\n  ARexx Port: %s\n",
                AP_VERSION, app->doc.filename, app->doc.page_count,
                ap_doc_active_page_c(&app->doc)->box_count,
                app->prefs.live_spell ? "Live (in-work)" : "Post-work (manual)",
-               ap_spell_dict_count());
+               ap_spell_dict_count(), app->rexx_port_name);
         did_cli_op = 1;
     }
     if (app->opts.run_spell) {

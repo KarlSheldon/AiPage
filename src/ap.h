@@ -253,6 +253,7 @@ typedef struct ApPrefs {
     char gfx_drawer[128];
     char font_drawer[128];
     char dict_drawer[128];
+    char rexx_drawer[128];
 } ApPrefs;
 
 /* Launch options */
@@ -270,6 +271,10 @@ typedef struct ApOptions {
     int  tabbed_override;  /* -1=pref, 0=stacked, 1=tabbed */
     int  initial_tab;      /* -1=default */
     int  clip_unit;
+    char rexx_port[48];
+    char rexx_script[256];
+    char rexx_cmds[8][256];
+    int  rexx_cmd_count;
     char initial_file[256];
     char dump_ppm[256];
     char export_pdf[256];
@@ -314,6 +319,7 @@ enum {
     AP_DLG_IMPORT_TEXT,
     AP_DLG_EXPORT_DT,
     AP_DLG_OPEN_FONT,
+    AP_DLG_REXX_RUN,
     AP_DLG_FONT_PICKER,
     AP_DLG_PAGE_SETUP,
     AP_DLG_BOX_ALTER,
@@ -343,6 +349,7 @@ enum {
     AP_CMD_IMPORT_ANY,
     AP_CMD_IMPORT_TEXT,
     AP_CMD_IMPORT_GFX,
+    AP_CMD_REXX_RUN,
     AP_CMD_DOC_INFO,
     AP_CMD_PRINT,
     AP_CMD_ABOUT,
@@ -628,6 +635,7 @@ typedef struct ApApp {
     int        spell_has_hit;
     ApSpellHit spell_hit;
     char       status_msg[192];
+    char       rexx_port_name[48];
 
     int        running;
     int        dirty_render;
@@ -647,6 +655,7 @@ typedef struct ApApp {
     int      (*plat_dt_load_text)(const char *path, char **out_text, size_t *out_len);
     int      (*plat_dt_load_clip_picture)(int unit, uint32_t **out_argb, int *out_w, int *out_h);
     int      (*plat_dt_export_picture)(const char *path, const uint32_t *argb, int w, int h);
+    int      (*plat_rexx_exec)(struct ApApp *app, const char *script_path);
 } ApApp;
 
 /* ---- Utility helpers (doc.c) ---- */
@@ -757,6 +766,14 @@ void     ap_spell_ignore_word(const char *word);
 int      ap_spell_learn_word(const char *word, const char *user_dict_path);
 int      ap_spell_find_next(const ApDocument *doc, int start_page, int start_box, int start_off, ApSpellHit *out);
 int      ap_spell_count_document_errors(const ApDocument *doc);
+
+/* ---- ARexx Host Engine (arexx.c) ---- */
+#define AP_REXX_OK    0
+#define AP_REXX_WARN  5
+#define AP_REXX_ERROR 10
+#define AP_REXX_FATAL 20
+int      ap_rexx_dispatch(ApApp *app, const char *cmdline, char *result_out, size_t result_cap);
+int      ap_rexx_exec_file(ApApp *app, const char *path, char *err, size_t err_cap);
 
 /* ---- Renderer (render.c) ---- */
 void     ap_render_app(ApApp *app);
