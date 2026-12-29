@@ -169,6 +169,37 @@ int main(void)
               "Rendered WYSIWYG workspace screenshot to PPM");
     }
 
+    /* 10. Enhanced Screen Scaling (DPI, AGA 2:1 Aspect, Fit Width/Page/Selection, Smooth Zoom) */
+    {
+        app->prefs.dpi = 96;
+        app->prefs.aspect_2x = 0;
+        CHECK(ap_eff_dpi_x(app) == 96 && ap_eff_dpi_y(app) == 96, "Standard 1:1 96 DPI scaling");
+        app->prefs.aspect_2x = 1;
+        CHECK(ap_eff_dpi_x(app) == 96 && ap_eff_dpi_y(app) == 48, "AGA 2:1 non-laced aspect halves vertical DPI");
+        CHECK(ap_dp_to_px_x(app, 720) == 2 * ap_dp_to_px_y(app, 720), "AGA 2:1 coordinate ratio verified");
+
+        app->prefs.aspect_2x = 0;
+        ap_exec_cmd(app, AP_CMD_VIEW_FIT_PAGE);
+        int z_fp = app->zoom_pct;
+        ap_exec_cmd(app, AP_CMD_VIEW_FIT_WIDTH);
+        int z_fw = app->zoom_pct;
+        CHECK(z_fp >= 25 && z_fw > z_fp, "Fit Page and Fit Width compute proportional zoom");
+
+        ap_exec_cmd(app, AP_CMD_VIEW_100);
+        CHECK(app->zoom_pct == 100, "Reset to 100% zoom");
+        ap_exec_cmd(app, AP_CMD_ZOOM_IN);
+        CHECK(app->zoom_pct == 125, "Smooth zoom-in step 100% -> 125%");
+        ap_exec_cmd(app, AP_CMD_ZOOM_OUT);
+        CHECK(app->zoom_pct == 100, "Smooth zoom-out step 125% -> 100%");
+
+        app->doc.sel_box_id = app->doc.pages[0].boxes[0].id;
+        ap_exec_cmd(app, AP_CMD_VIEW_FIT_SEL);
+        CHECK(app->fit_mode == 3 && app->zoom_pct >= 100, "Fit Selection zooms to selected box");
+
+        ap_exec_cmd(app, AP_CMD_DPI_CYCLE);
+        CHECK(app->prefs.dpi == 120, "DPI cycle 96 -> 120 DPI");
+    }
+
     fw_fonts_shutdown();
     ap_app_free(app);
     free(app);

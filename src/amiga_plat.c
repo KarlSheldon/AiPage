@@ -90,10 +90,19 @@ static struct NewMenu ap_newmenu[] = {
     { NM_ITEM,  NM_BARLABEL,                        0,           0, 0, 0 },
     { NM_ITEM,  (STRPTR)"Fit Page Width",           0,           0, 0, (APTR)AP_CMD_VIEW_FIT_WIDTH },
     { NM_ITEM,  (STRPTR)"Fit Whole Page",           0,           0, 0, (APTR)AP_CMD_VIEW_FIT_PAGE },
+    { NM_ITEM,  (STRPTR)"Fit Selection",            0,           0, 0, (APTR)AP_CMD_VIEW_FIT_SEL },
+    { NM_ITEM,  (STRPTR)"View 25%",                 0,           0, 0, (APTR)AP_CMD_VIEW_25 },
     { NM_ITEM,  (STRPTR)"View 50%",                 0,           0, 0, (APTR)AP_CMD_VIEW_50 },
+    { NM_ITEM,  (STRPTR)"View 75%",                 0,           0, 0, (APTR)AP_CMD_VIEW_75 },
     { NM_ITEM,  (STRPTR)"View 100%",                0,           0, 0, (APTR)AP_CMD_VIEW_100 },
+    { NM_ITEM,  (STRPTR)"View 125%",                0,           0, 0, (APTR)AP_CMD_VIEW_125 },
     { NM_ITEM,  (STRPTR)"View 150%",                0,           0, 0, (APTR)AP_CMD_VIEW_150 },
     { NM_ITEM,  (STRPTR)"View 200%",                0,           0, 0, (APTR)AP_CMD_VIEW_200 },
+    { NM_ITEM,  (STRPTR)"View 300%",                0,           0, 0, (APTR)AP_CMD_VIEW_300 },
+    { NM_ITEM,  (STRPTR)"View 400%",                0,           0, 0, (APTR)AP_CMD_VIEW_400 },
+    { NM_ITEM,  NM_BARLABEL,                        0,           0, 0, 0 },
+    { NM_ITEM,  (STRPTR)"Cycle Screen DPI",         0,           0, 0, (APTR)AP_CMD_DPI_CYCLE },
+    { NM_ITEM,  (STRPTR)"AGA 2:1 Aspect Ratio",     0,           0, 0, (APTR)AP_CMD_TOGGLE_ASPECT_2X },
     { NM_ITEM,  NM_BARLABEL,                        0,           0, 0, 0 },
     { NM_ITEM,  (STRPTR)"Toggle Rulers",            0,           0, 0, (APTR)AP_CMD_TOGGLE_RULERS },
     { NM_ITEM,  (STRPTR)"Toggle Grid",              0,           0, 0, (APTR)AP_CMD_TOGGLE_GRID },
@@ -584,6 +593,12 @@ int ap_plat_run(ApApp *app)
         ctx.is_rtg = 1;
     }
 
+    /* Automatic AGA/PAL/NTSC non-laced 2:1 pixel aspect ratio detection */
+    if (app->opts.aspect_override < 0 && !ctx.is_rtg &&
+        ctx.screen->Width >= 600 && ctx.screen->Height <= 300) {
+        app->prefs.aspect_2x = 1;
+    }
+
     {
         int ww = app->opts.win_w > 320 ? app->opts.win_w : (ctx.screen->Width - 20);
         int wh = app->opts.win_h > 200 ? app->opts.win_h : (ctx.screen->Height - 30);
@@ -630,6 +645,8 @@ int ap_plat_run(ApApp *app)
 
     app->win_w = ctx.window->Width - ctx.window->BorderLeft - ctx.window->BorderRight;
     app->win_h = ctx.window->Height - ctx.window->BorderTop - ctx.window->BorderBottom;
+    if (app->fit_mode != 0) ap_compute_fit_zoom(app);
+    else ap_clamp_scroll(app);
     sync_chrome_cb(app);
 
     while (app->running) {
@@ -659,6 +676,8 @@ int ap_plat_run(ApApp *app)
             } else if (cls == IDCMP_NEWSIZE) {
                 app->win_w = ctx.window->Width - ctx.window->BorderLeft - ctx.window->BorderRight;
                 app->win_h = ctx.window->Height - ctx.window->BorderTop - ctx.window->BorderBottom;
+                if (app->fit_mode != 0) ap_compute_fit_zoom(app);
+                else ap_clamp_scroll(app);
                 app->dirty_render = 1;
             } else if (cls == IDCMP_REFRESHWINDOW) {
                 BeginRefresh(ctx.window);

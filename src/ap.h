@@ -245,6 +245,7 @@ typedef struct ApPrefs {
     int  text_greeking;    /* greek text below N px */
     int  unit;             /* AP_UNIT_* */
     int  dpi;              /* default 96 */
+    int  aspect_2x;        /* 1 = AGA/PAL non-laced 2:1 pixel aspect (dpi_y = dpi_x / 2) */
     int  clip_unit;        /* 0..9 */
     int  make_backup;
     char doc_drawer[128];
@@ -260,8 +261,9 @@ typedef struct ApOptions {
     int  use_toolbar;
     int  use_winmenu;
     int  zoom_pct;
-    int  fit_mode;         /* 0=manual, 1=fit-width, 2=fit-page */
+    int  fit_mode;         /* 0=manual, 1=fit-width, 2=fit-page, 3=fit-selection */
     int  dpi_override;
+    int  aspect_override;  /* -1=auto/pref, 0=1:1, 1=2:1 */
     int  tabbed_override;  /* -1=pref, 0=stacked, 1=tabbed */
     int  initial_tab;      /* -1=default */
     int  clip_unit;
@@ -362,10 +364,16 @@ enum {
     AP_CMD_VIEW_50,
     AP_CMD_VIEW_75,
     AP_CMD_VIEW_100,
+    AP_CMD_VIEW_125,
     AP_CMD_VIEW_150,
     AP_CMD_VIEW_200,
+    AP_CMD_VIEW_300,
+    AP_CMD_VIEW_400,
     AP_CMD_VIEW_FIT_WIDTH,
     AP_CMD_VIEW_FIT_PAGE,
+    AP_CMD_VIEW_FIT_SEL,
+    AP_CMD_DPI_CYCLE,
+    AP_CMD_TOGGLE_ASPECT_2X,
     AP_CMD_ZOOM_IN,
     AP_CMD_ZOOM_OUT,
     /* Box */
@@ -717,8 +725,14 @@ void     ap_clip_clear(ApApp *app);
 void     ap_render_app(ApApp *app);
 int      ap_render_page_to_buffer(const ApDocument *doc, int page_idx, int zoom_pct,
                                   uint32_t **out_argb, int *out_w, int *out_h);
+int      ap_eff_dpi_x(const ApApp *app);
+int      ap_eff_dpi_y(const ApApp *app);
 int      ap_dp_to_px(const ApApp *app, int32_t dp);
+int      ap_dp_to_px_x(const ApApp *app, int32_t dp);
+int      ap_dp_to_px_y(const ApApp *app, int32_t dp);
 int32_t  ap_px_to_dp(const ApApp *app, int px);
+int32_t  ap_px_to_dp_x(const ApApp *app, int px);
+int32_t  ap_px_to_dp_y(const ApApp *app, int px);
 void     ap_page_origin_px(const ApApp *app, int *ox, int *oy);
 const uint32_t *ap_get_toolbar_icon(int icon_id);
 
@@ -733,6 +747,8 @@ void     ap_handle_mouse_move(ApApp *app, int mx, int my, uint32_t mods);
 void     ap_handle_mouse_up(ApApp *app, int mx, int my, int button);
 void     ap_handle_wheel(ApApp *app, int delta_y, uint32_t mods);
 void     ap_compute_fit_zoom(ApApp *app);
+void     ap_clamp_scroll(ApApp *app);
+void     ap_zoom_around(ApApp *app, int new_zoom, int anchor_mx, int anchor_my);
 
 /* ---- Platform abstraction (amiga_plat.c / host_plat.c) ---- */
 int      fw_plat_list_dir(const char *dir, FwDirEntry *entries, int max_entries);

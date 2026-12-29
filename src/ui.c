@@ -28,12 +28,13 @@ void ap_app_init(ApApp *app)
     app->active_tool = AP_TOOL_POINTER;
     app->opts.use_toolbar = 1;
     app->opts.use_winmenu = 1;
+    app->opts.aspect_override = -1;
     app->opts.tabbed_override = -1;
     app->opts.initial_tab = -1;
     app->running = 1;
     app->dirty_render = 1;
     app->dirty_chrome = 1;
-    fw_strlcpy(app->status_msg, "Ready — AiPage 2.0 (Amiga 68060)", sizeof(app->status_msg));
+    fw_strlcpy(app->status_msg, "Ready - AiPage 2.0 (Amiga 68060)", sizeof(app->status_msg));
 }
 
 void ap_app_free(ApApp *app)
@@ -44,23 +45,84 @@ void ap_app_free(ApApp *app)
     app->fb = NULL;
 }
 
+void ap_clamp_scroll(ApApp *app)
+{
+    const ApPage *pg;
+    int view_w, view_h, pw, ph, max_x, max_y;
+    if (!app) return;
+    pg = ap_doc_active_page_c(&app->doc);
+    if (!pg) return;
+    view_w = app->win_w - app->ruler_w - 12;
+    view_h = app->win_h - app->toolbar_h - app->ruler_h - app->status_h - 12;
+    pw = ap_dp_to_px_x(app, pg->width_dp);
+    ph = ap_dp_to_px_y(app, pg->height_dp);
+    max_x = (pw + 40 > view_w) ? (pw + 40 - view_w) : 0;
+    max_y = (ph + 40 > view_h) ? (ph + 40 - view_h) : 0;
+    if (app->scroll_x < 0) app->scroll_x = 0;
+    if (app->scroll_y < 0) app->scroll_y = 0;
+    if (app->scroll_x > max_x) app->scroll_x = max_x;
+    if (app->scroll_y > max_y) app->scroll_y = max_y;
+}
+
 void ap_compute_fit_zoom(ApApp *app)
 {
     const ApPage *pg = ap_doc_active_page_c(&app->doc);
-    int view_w, view_h, dpi;
+    int view_w, view_h, dx, dy, z;
     if (!pg) return;
-    dpi = app->prefs.dpi > 0 ? app->prefs.dpi : 96;
-    view_w = app->win_w - app->ruler_w - 48;
-    view_h = app->win_h - app->toolbar_h - app->ruler_h - app->status_h - 40;
+    dx = ap_eff_dpi_x(app);
+    dy = ap_eff_dpi_y(app);
+    view_w = app->win_w - app->ruler_w - 52;
+    view_h = app->win_h - app->toolbar_h - app->ruler_h - app->status_h - 44;
     if (view_w < 120) view_w = 120;
     if (view_h < 120) view_h = 120;
 
-    int zw = (int)((int64_t)view_w * 72000LL / ((int64_t)pg->width_dp * dpi));
-    int zh = (int)((int64_t)view_h * 72000LL / ((int64_t)pg->height_dp * dpi));
-    int z = (app->fit_mode == 2) ? (zw < zh ? zw : zh) : zw;
+    if (app->fit_mode == 3) {
+        const ApBox *sel = ap_doc_selected_box(&app->doc);
+        if (sel && sel->w > 60 && sel->h > 60) {
+            int zw = (int)((int64_t)view_w * 72000LL / ((int64_t)sel->w * dx));
+            int zh = (int)((int64_t)view_h * 72000LL / ((int64_t)sel->h * dy));
+            z = zw < zh ? zw : zh;
+        } else {
+            z = 100;
+        }
+    } else {
+        int zw = (int)((int64_t)view_w * 72000LL / ((int64_t)pg->width_dp * dx));
+        int zh = (int)((int64_t)view_h * 72000LL / ((int64_t)pg->height_dp * dy));
+        z = (app->fit_mode == 2) ? (zw < zh ? zw : zh) : zw;
+    }
     if (z < 25) z = 25;
-    if (z > 300) z = 300;
+    if (z > 400) z = 400;
     app->zoom_pct = z;
+    if (app->fit_mode == 2) {
+        app->scroll_x = 0;
+        app->scroll_y = 0;
+    }
+    ap_clamp_scroll(app);
+}
+
+void ap_zoom_around(ApApp *app, int new_zoom, int anchor_mx, int anchor_my)
+{
+    int ox, oy;
+    int32_t page_x_dp, page_y_dp;
+    if (!app) return;
+    if (new_zoom < 25) new_zoom = 25;
+    if (new_zoom > 400) new_zoom = 400;
+    ap_page_origin_px(app, &ox, &oy);
+    page_x_dp = ap_px_to_dp_x(app, anchor_mx - ox);
+    page_y_dp = ap_px_to_dp_y(app, anchor_my - oy);
+
+    app->fit_mode = 0;
+    app->zoom_pct = new_zoom;
+
+    ap_page_origin_px(app, &ox, &oy);
+    {
+        int new_px_x = ox + ap_dp_to_px_x(app, page_x_dp);
+        int new_px_y = oy + ap_dp_to_px_y(app, page_y_dp);
+        app->scroll_x += (new_px_x - anchor_mx);
+        app->scroll_y += (new_px_y - anchor_my);
+    }
+    ap_clamp_scroll(app);
+    app->dirty_render = 1;
 }
 
 static int32_t snap_dp(const ApApp *app, int32_t v)
@@ -310,22 +372,67 @@ void ap_exec_cmd(ApApp *app, int cmd)
     case AP_CMD_TOGGLE_GRID:   app->prefs.show_grid   = !app->prefs.show_grid;   break;
     case AP_CMD_TOGGLE_GUIDES: app->prefs.show_guides = !app->prefs.show_guides; break;
     case AP_CMD_TOGGLE_SNAP:   app->prefs.snap_grid   = !app->prefs.snap_grid;   break;
-    case AP_CMD_VIEW_25:  app->fit_mode = 0; app->zoom_pct = 25;  break;
-    case AP_CMD_VIEW_50:  app->fit_mode = 0; app->zoom_pct = 50;  break;
-    case AP_CMD_VIEW_75:  app->fit_mode = 0; app->zoom_pct = 75;  break;
-    case AP_CMD_VIEW_100: app->fit_mode = 0; app->zoom_pct = 100; break;
-    case AP_CMD_VIEW_150: app->fit_mode = 0; app->zoom_pct = 150; break;
-    case AP_CMD_VIEW_200: app->fit_mode = 0; app->zoom_pct = 200; break;
+    case AP_CMD_VIEW_25:  ap_zoom_around(app, 25,  app->win_w / 2, app->win_h / 2); break;
+    case AP_CMD_VIEW_50:  ap_zoom_around(app, 50,  app->win_w / 2, app->win_h / 2); break;
+    case AP_CMD_VIEW_75:  ap_zoom_around(app, 75,  app->win_w / 2, app->win_h / 2); break;
+    case AP_CMD_VIEW_100: ap_zoom_around(app, 100, app->win_w / 2, app->win_h / 2); break;
+    case AP_CMD_VIEW_125: ap_zoom_around(app, 125, app->win_w / 2, app->win_h / 2); break;
+    case AP_CMD_VIEW_150: ap_zoom_around(app, 150, app->win_w / 2, app->win_h / 2); break;
+    case AP_CMD_VIEW_200: ap_zoom_around(app, 200, app->win_w / 2, app->win_h / 2); break;
+    case AP_CMD_VIEW_300: ap_zoom_around(app, 300, app->win_w / 2, app->win_h / 2); break;
+    case AP_CMD_VIEW_400: ap_zoom_around(app, 400, app->win_w / 2, app->win_h / 2); break;
     case AP_CMD_VIEW_FIT_WIDTH: app->fit_mode = 1; ap_compute_fit_zoom(app); break;
     case AP_CMD_VIEW_FIT_PAGE:  app->fit_mode = 2; ap_compute_fit_zoom(app); break;
-    case AP_CMD_ZOOM_IN:
-        app->fit_mode = 0;
-        app->zoom_pct = app->zoom_pct < 350 ? app->zoom_pct + 25 : 400;
+    case AP_CMD_VIEW_FIT_SEL:
+        app->fit_mode = 3;
+        ap_compute_fit_zoom(app);
+        if (sel) {
+            app->scroll_x = ap_dp_to_px_x(app, sel->x) - 24;
+            app->scroll_y = ap_dp_to_px_y(app, sel->y) - 24;
+            ap_clamp_scroll(app);
+        }
         break;
-    case AP_CMD_ZOOM_OUT:
-        app->fit_mode = 0;
-        app->zoom_pct = app->zoom_pct > 50 ? app->zoom_pct - 25 : 25;
+    case AP_CMD_DPI_CYCLE: {
+        static const int dpis[] = { 72, 96, 120, 144 };
+        int k;
+        if (app->prefs.aspect_2x) {
+            app->prefs.aspect_2x = 0;
+            app->prefs.dpi = 72;
+        } else {
+            for (k = 0; k < 4; k++) if (dpis[k] == app->prefs.dpi) break;
+            if (k >= 3) { app->prefs.dpi = 96; app->prefs.aspect_2x = 1; }
+            else app->prefs.dpi = dpis[k + 1];
+        }
+        if (app->fit_mode != 0) ap_compute_fit_zoom(app);
+        else ap_clamp_scroll(app);
+        ap_set_status(app, "Display Scaling: %d DPI%s", app->prefs.dpi,
+                      app->prefs.aspect_2x ? " (AGA 2:1 Aspect)" : " (1:1)");
         break;
+    }
+    case AP_CMD_TOGGLE_ASPECT_2X:
+        app->prefs.aspect_2x = !app->prefs.aspect_2x;
+        if (app->fit_mode != 0) ap_compute_fit_zoom(app);
+        else ap_clamp_scroll(app);
+        ap_set_status(app, "AGA 2:1 Pixel Aspect: %s", app->prefs.aspect_2x ? "ON" : "OFF");
+        break;
+    case AP_CMD_ZOOM_IN: {
+        static const int steps[] = { 25, 33, 50, 67, 75, 100, 125, 150, 200, 300, 400 };
+        int k, target = 400;
+        for (k = 0; k < 11; k++) {
+            if (steps[k] > app->zoom_pct) { target = steps[k]; break; }
+        }
+        ap_zoom_around(app, target, app->win_w / 2, app->win_h / 2);
+        break;
+    }
+    case AP_CMD_ZOOM_OUT: {
+        static const int steps[] = { 25, 33, 50, 67, 75, 100, 125, 150, 200, 300, 400 };
+        int k, target = 25;
+        for (k = 10; k >= 0; k--) {
+            if (steps[k] < app->zoom_pct) { target = steps[k]; break; }
+        }
+        ap_zoom_around(app, target, app->win_w / 2, app->win_h / 2);
+        break;
+    }
 
     /* ---- Box ---- */
     case AP_CMD_BOX_NEW_TEXT:
@@ -777,10 +884,10 @@ void ap_handle_key(ApApp *app, int key, char ch, uint32_t mods)
 
 static int hit_resize_handle(const ApApp *app, const ApBox *b, int ox, int oy, int mx, int my)
 {
-    int bx = ox + ap_dp_to_px(app, b->x);
-    int by = oy + ap_dp_to_px(app, b->y);
-    int bw = ap_dp_to_px(app, b->w);
-    int bh = ap_dp_to_px(app, b->h);
+    int bx = ox + ap_dp_to_px_x(app, b->x);
+    int by = oy + ap_dp_to_px_y(app, b->y);
+    int bw = ap_dp_to_px_x(app, b->w);
+    int bh = ap_dp_to_px_y(app, b->h);
     int hx[8] = { bx, bx + bw / 2, bx + bw, bx + bw, bx + bw, bx + bw / 2, bx, bx };
     int hy[8] = { by, by, by, by + bh / 2, by + bh, by + bh, by + bh, by + bh / 2 };
     int i;
@@ -813,10 +920,26 @@ void ap_handle_mouse_down(ApApp *app, int mx, int my, int button, int dbl_click,
 
     if (my < app->toolbar_h + app->ruler_h || my >= app->win_h - app->status_h) return;
 
+    /* Interactive scrollbar tracks (12px right & bottom) */
+    if (mx >= app->win_w - 12 && my < app->win_h - app->status_h - 12) {
+        app->drag.active = 1;
+        app->drag.mode = 5; /* vertical scrollbar */
+        app->drag.start_my = my;
+        app->drag.orig_scroll_y = app->scroll_y;
+        return;
+    }
+    if (my >= app->win_h - app->status_h - 12 && mx >= app->ruler_w && mx < app->win_w - 12) {
+        app->drag.active = 1;
+        app->drag.mode = 6; /* horizontal scrollbar */
+        app->drag.start_mx = mx;
+        app->drag.orig_scroll_x = app->scroll_x;
+        return;
+    }
+
     pg = ap_doc_active_page(&app->doc);
     ap_page_origin_px(app, &ox, &oy);
-    int32_t dpx = ap_px_to_dp(app, mx - ox);
-    int32_t dpy = ap_px_to_dp(app, my - oy);
+    int32_t dpx = ap_px_to_dp_x(app, mx - ox);
+    int32_t dpy = ap_px_to_dp_y(app, my - oy);
 
     /* Hand Pan tool */
     if (app->active_tool == AP_TOOL_HAND) {
@@ -891,9 +1014,9 @@ void ap_handle_mouse_down(ApApp *app, int mx, int my, int button, int dbl_click,
             if (app->link_source_id == 0) {
                 app->link_source_id = hit->id;
                 app->doc.sel_box_id = hit->id;
-                ap_set_status(app, "Link source Box #%u — now click target Text Box", hit->id);
+                ap_set_status(app, "Link source Box #%u - now click target Text Box", (unsigned)hit->id);
             } else if (ap_doc_link_boxes(&app->doc, app->link_source_id, hit->id)) {
-                ap_set_status(app, "Linked Box #%u -> Box #%u", app->link_source_id, hit->id);
+                ap_set_status(app, "Linked Box #%u -> Box #%u", (unsigned)app->link_source_id, (unsigned)hit->id);
                 app->link_source_id = 0;
                 app->active_tool = AP_TOOL_POINTER;
             }
@@ -906,7 +1029,7 @@ void ap_handle_mouse_down(ApApp *app, int mx, int my, int button, int dbl_click,
             app->doc.text_edit_active = 1;
             app->doc.caret_pos = hit->text_len;
             app->doc.sel_anchor = -1;
-            ap_set_status(app, "Editing Text Box #%u (Esc to finish)", hit->id);
+            ap_set_status(app, "Editing Text Box #%u (Esc to finish)", (unsigned)hit->id);
             app->dirty_render = 1;
             return;
         }
@@ -944,12 +1067,19 @@ void ap_handle_mouse_move(ApApp *app, int mx, int my, uint32_t mods)
     }
 
     ap_page_origin_px(app, &ox, &oy);
-    int32_t ddx = ap_px_to_dp(app, mx - app->drag.start_mx);
-    int32_t ddy = ap_px_to_dp(app, my - app->drag.start_my);
+    int32_t ddx = ap_px_to_dp_x(app, mx - app->drag.start_mx);
+    int32_t ddy = ap_px_to_dp_y(app, my - app->drag.start_my);
 
     if (app->drag.mode == 4) {
         app->scroll_x = app->drag.orig_scroll_x - (mx - app->drag.start_mx);
         app->scroll_y = app->drag.orig_scroll_y - (my - app->drag.start_my);
+        ap_clamp_scroll(app);
+    } else if (app->drag.mode == 5) {
+        app->scroll_y = app->drag.orig_scroll_y + (my - app->drag.start_my) * 2;
+        ap_clamp_scroll(app);
+    } else if (app->drag.mode == 6) {
+        app->scroll_x = app->drag.orig_scroll_x + (mx - app->drag.start_mx) * 2;
+        ap_clamp_scroll(app);
     } else if (app->drag.mode == 3) {
         app->drag.cur_w = snap_dp(app, ddx);
         app->drag.cur_h = snap_dp(app, ddy);
@@ -1015,7 +1145,7 @@ void ap_handle_mouse_up(ApApp *app, int mx, int my, int button)
                 app->doc.caret_pos = nb->text_len;
             }
             app->doc.sel_box_id = nb->id;
-            ap_set_status(app, "Created Box #%u", nb->id);
+            ap_set_status(app, "Created Box #%u", (unsigned)nb->id);
         }
         app->active_tool = AP_TOOL_POINTER;
     }
@@ -1028,10 +1158,16 @@ void ap_handle_mouse_up(ApApp *app, int mx, int my, int button)
 void ap_handle_wheel(ApApp *app, int delta_y, uint32_t mods)
 {
     if (mods & AP_MOD_CTRL) {
-        ap_exec_cmd(app, delta_y < 0 ? AP_CMD_ZOOM_IN : AP_CMD_ZOOM_OUT);
+        int nz = app->zoom_pct + (delta_y < 0 ? 15 : -15);
+        ap_zoom_around(app, nz, app->mouse_x > 0 ? app->mouse_x : app->win_w / 2,
+                       app->mouse_y > 0 ? app->mouse_y : app->win_h / 2);
+    } else if (mods & AP_MOD_SHIFT) {
+        app->scroll_x += delta_y * 48;
+        ap_clamp_scroll(app);
+        app->dirty_render = 1;
     } else {
         app->scroll_y += delta_y * 48;
-        if (app->scroll_y < -40) app->scroll_y = -40;
+        ap_clamp_scroll(app);
         app->dirty_render = 1;
     }
 }

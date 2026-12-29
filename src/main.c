@@ -13,8 +13,10 @@ static void print_help(void)
         "  --stacked-toolbars          Show toolbars stacked across top\n"
         "  --tab <file|tools|type|ins> Select initial toolbar tab\n"
         "  --no-toolbar                Disable toolbar.library (use built-in chrome)\n"
-        "  --zoom <25..400|fw|fp>      Initial zoom percentage or Fit Width / Fit Page\n"
+        "  --zoom <25..400|fw|fp|fs>   Initial zoom or Fit Width / Page / Selection\n"
         "  --dpi <36..288>             Override screen DPI\n"
+        "  --aspect <1:1|2:1>          Pixel aspect ratio (2:1 for AGA non-laced)\n"
+        "  --width <W> --height <H>    Window / dump dimensions in pixels\n"
         "  --clip-unit <0..9>          Select Amiga IFF clipboard unit\n"
         "  --font <path>               Load TTF/OTF/Intellifont/WB .font (up to 8x)\n"
         "  --wb-font <name[:size]>     Load Intuition/Workbench font (up to 8x)\n"
@@ -55,10 +57,21 @@ static void parse_args(ApApp *app, int argc, char **argv)
             const char *z = argv[++i];
             if (fw_strcasecmp(z, "fw") == 0 || fw_strcasecmp(z, "fit-width") == 0) app->opts.fit_mode = 1;
             else if (fw_strcasecmp(z, "fp") == 0 || fw_strcasecmp(z, "fit-page") == 0) app->opts.fit_mode = 2;
+            else if (fw_strcasecmp(z, "fs") == 0 || fw_strcasecmp(z, "fit-sel") == 0) app->opts.fit_mode = 3;
             else { int v = atoi(z); if (v >= 25 && v <= 400) app->opts.zoom_pct = v; }
         } else if (strcmp(a, "--dpi") == 0 && i + 1 < argc) {
             int v = atoi(argv[++i]);
             if (v >= 36 && v <= 288) app->opts.dpi_override = v;
+        } else if (strcmp(a, "--aspect") == 0 && i + 1 < argc) {
+            const char *asp = argv[++i];
+            if (strcmp(asp, "2:1") == 0 || fw_strcasecmp(asp, "aga") == 0) app->opts.aspect_override = 1;
+            else app->opts.aspect_override = 0;
+        } else if (strcmp(a, "--width") == 0 && i + 1 < argc) {
+            int v = atoi(argv[++i]);
+            if (v >= 320 && v <= 2560) app->opts.win_w = v;
+        } else if (strcmp(a, "--height") == 0 && i + 1 < argc) {
+            int v = atoi(argv[++i]);
+            if (v >= 200 && v <= 1600) app->opts.win_h = v;
         } else if (strcmp(a, "--clip-unit") == 0 && i + 1 < argc) {
             int v = atoi(argv[++i]);
             if (v >= 0 && v <= 9) app->opts.clip_unit = v;
@@ -116,6 +129,9 @@ int main(int argc, char **argv)
     if (app->opts.tabbed_override >= 0) app->prefs.tabbed_toolbars = app->opts.tabbed_override;
     if (app->opts.initial_tab >= 0)     app->prefs.active_tab = app->opts.initial_tab;
     if (app->opts.dpi_override > 0)     app->prefs.dpi = app->opts.dpi_override;
+    if (app->opts.aspect_override >= 0) app->prefs.aspect_2x = app->opts.aspect_override;
+    if (app->opts.win_w > 0)            app->win_w = app->opts.win_w;
+    if (app->opts.win_h > 0)            app->win_h = app->opts.win_h;
     if (app->opts.zoom_pct > 0)         app->zoom_pct = app->opts.zoom_pct;
     if (app->opts.fit_mode > 0)         app->fit_mode = app->opts.fit_mode;
     app->prefs.clip_unit = app->opts.clip_unit;
