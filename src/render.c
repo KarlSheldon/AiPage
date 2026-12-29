@@ -410,9 +410,39 @@ static void draw_box_clipped(uint32_t *fb, int fw, int fh,
                         }
                         cur_x += gb.advance_x > 0 ? gb.advance_x : 1;
                     } else {
+                        /* Scaled built-in 8x8 bitmap font fallback (SoftSerif/SoftSans/Topaz/Courier) */
+                        unsigned char uch = (unsigned char)src[k];
                         int32_t ad = fw_fonts_measure_char_dp(&b->attr, src[k]);
                         int ap = (int)(((int64_t)ad * dpi * zoom) / 72000LL);
-                        cur_x += ap > 0 ? ap : 4;
+                        if (ap < 2) ap = 2;
+                        if (uch >= 32 && uch < 127) {
+                            const uint8_t *g = fw_font8x8[uch - 32];
+                            int gh = sz_px > 5 ? sz_px : 5;
+                            int gw = ap > 3 ? ap : 3;
+                            int bold = (b->attr.style_flags & FW_STYLE_BOLD) ? 1 : 0;
+                            int ital = (b->attr.style_flags & FW_STYLE_ITALIC) ? 1 : 0;
+                            int py, px;
+                            for (py = 0; py < gh; py++) {
+                                int sy = (py * 8) / gh;
+                                int ty = cy + py;
+                                int slant = ital ? ((gh - py) / 5) : 0;
+                                uint8_t bits;
+                                if (sy > 7) sy = 7;
+                                if (ty < inner_r0 || ty >= inner_r1) continue;
+                                bits = g[sy];
+                                if (!bits) continue;
+                                for (px = 0; px < gw; px++) {
+                                    int sx = (px * 8) / gw;
+                                    if (sx > 7) sx = 7;
+                                    if (bits & (0x80U >> sx)) {
+                                        int tx = cur_x + px + slant;
+                                        if (tx >= inner_c0 && tx < inner_c1) fb_put(fb, fw, fh, tx, ty, tcol);
+                                        if (bold && tx + 1 >= inner_c0 && tx + 1 < inner_c1) fb_put(fb, fw, fh, tx + 1, ty, tcol);
+                                    }
+                                }
+                            }
+                        }
+                        cur_x += ap;
                     }
                 }
 

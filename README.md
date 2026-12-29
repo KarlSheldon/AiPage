@@ -1,5 +1,7 @@
 # AiPage 2.0 (Amiga 68060 Desktop Publishing)
 
+![AiPage 2.0 WYSIWYG Workspace](docs/screenshot.png)
+
 Native **Motorola 68060** Desktop Publishing suite for **AmigaOS 3.1+**, inspired by **Gold Disk Professional Page 2.0** and cross-compiled with GCC (`m68k-amigaos-gcc -m68060 -m68881 -O2 -std=c99 -noixemul`).
 
 Uses **`toolbar.library` v47.1** (window-attached menus and docked action toolbar) with automatic graceful fallback to stock AmigaOS 3.1/3.2 `gadtools.library` pull-down menus and built-in 3D-beveled **tabbed top toolbars**. Supports **Workbench**, **CyberGraphX v40+ RTG**, and **native AGA** displays.
