@@ -628,7 +628,360 @@ int ap_render_page_to_buffer(const ApDocument *doc, int page_idx, int zoom_pct,
     return 1;
 }
 
+/* ==================== Procedural 14x14 Toolbar Icons ==================== */
+
+static void draw_btn_icon(uint32_t *fb, int fw, int fh, int x, int y, int cmd, int active)
+{
+    uint32_t ink = active ? 0xFFFFFFFFU : 0xFF1A2230U;
+    uint32_t acc = active ? 0xFFFFE066U : 0xFF1A5CC0U;
+    uint32_t red = 0xFFC8242CU;
+    uint32_t grn = 0xFF1E8442U;
+    uint32_t gld = 0xFFE6A420U;
+    uint32_t wht = 0xFFFFFFFFU;
+    uint32_t sky = 0xFF7CB4F0U;
+
+    switch (cmd) {
+    /* ---- File & View ---- */
+    case AP_CMD_NEW:
+        fb_fill_rect(fb, fw, fh, x + 2, y + 1, 9, 12, wht);
+        fb_stroke_rect(fb, fw, fh, x + 2, y + 1, 9, 12, 1, ink);
+        fb_fill_rect(fb, fw, fh, x + 8, y + 1, 3, 3, 0xFFB0B8C8U);
+        fb_line(fb, fw, fh, x + 8, y + 1, x + 10, y + 3, 1, ink);
+        break;
+    case AP_CMD_OPEN:
+        fb_fill_rect(fb, fw, fh, x + 1, y + 2, 5, 2, gld);
+        fb_fill_rect(fb, fw, fh, x + 1, y + 4, 12, 8, gld);
+        fb_stroke_rect(fb, fw, fh, x + 1, y + 4, 12, 8, 1, ink);
+        fb_fill_rect(fb, fw, fh, x + 2, y + 5, 10, 1, wht);
+        break;
+    case AP_CMD_SAVE:
+        fb_fill_rect(fb, fw, fh, x + 1, y + 1, 12, 12, acc);
+        fb_stroke_rect(fb, fw, fh, x + 1, y + 1, 12, 12, 1, ink);
+        fb_fill_rect(fb, fw, fh, x + 3, y + 1, 7, 5, wht);
+        fb_fill_rect(fb, fw, fh, x + 4, y + 8, 6, 4, 0xFFD8E0ECU);
+        break;
+    case AP_CMD_EXPORT_PDF_DOC:
+    case AP_CMD_EXPORT_PDF_PAGE:
+    case AP_CMD_EXPORT_PDF_SEL:
+        fb_fill_rect(fb, fw, fh, x + 1, y + 1, 12, 12, red);
+        fb_stroke_rect(fb, fw, fh, x + 1, y + 1, 12, 12, 1, ink);
+        fb_fill_rect(fb, fw, fh, x + 3, y + 4, 8, 2, wht);
+        fb_fill_rect(fb, fw, fh, x + 3, y + 7, 6, 1, wht);
+        fb_fill_rect(fb, fw, fh, x + 3, y + 9, 8, 1, wht);
+        break;
+    case AP_CMD_SAVE_DOCX:
+        fb_fill_rect(fb, fw, fh, x + 1, y + 1, 12, 12, 0xFF1E4E98U);
+        fb_stroke_rect(fb, fw, fh, x + 1, y + 1, 12, 12, 1, ink);
+        fb_line(fb, fw, fh, x + 3, y + 4, x + 4, y + 10, 1, wht);
+        fb_line(fb, fw, fh, x + 4, y + 10, x + 7, y + 6, 1, wht);
+        fb_line(fb, fw, fh, x + 7, y + 6, x + 9, y + 10, 1, wht);
+        fb_line(fb, fw, fh, x + 9, y + 10, x + 10, y + 4, 1, wht);
+        break;
+    case AP_CMD_SAVE_RTF:
+        fb_fill_rect(fb, fw, fh, x + 1, y + 1, 12, 12, 0xFF16747CU);
+        fb_stroke_rect(fb, fw, fh, x + 1, y + 1, 12, 12, 1, ink);
+        fb_fill_rect(fb, fw, fh, x + 3, y + 4, 8, 1, wht);
+        fb_fill_rect(fb, fw, fh, x + 3, y + 7, 6, 1, wht);
+        fb_fill_rect(fb, fw, fh, x + 3, y + 10, 8, 1, wht);
+        break;
+    case AP_CMD_CUT:
+        fb_line(fb, fw, fh, x + 3, y + 2, x + 11, y + 10, 1, ink);
+        fb_line(fb, fw, fh, x + 11, y + 2, x + 3, y + 10, 1, ink);
+        fb_stroke_rect(fb, fw, fh, x + 2, y + 9, 4, 4, 1, red);
+        fb_stroke_rect(fb, fw, fh, x + 8, y + 9, 4, 4, 1, red);
+        break;
+    case AP_CMD_COPY:
+        fb_fill_rect(fb, fw, fh, x + 1, y + 1, 8, 9, wht);
+        fb_stroke_rect(fb, fw, fh, x + 1, y + 1, 8, 9, 1, ink);
+        fb_fill_rect(fb, fw, fh, x + 5, y + 4, 8, 9, wht);
+        fb_stroke_rect(fb, fw, fh, x + 5, y + 4, 8, 9, 1, acc);
+        break;
+    case AP_CMD_PASTE:
+        fb_fill_rect(fb, fw, fh, x + 2, y + 2, 10, 11, gld);
+        fb_stroke_rect(fb, fw, fh, x + 2, y + 2, 10, 11, 1, ink);
+        fb_fill_rect(fb, fw, fh, x + 4, y + 1, 6, 3, 0xFF606878U);
+        fb_fill_rect(fb, fw, fh, x + 4, y + 5, 6, 6, wht);
+        break;
+    case AP_CMD_UNDO:
+        fb_line(fb, fw, fh, x + 3, y + 6, x + 7, y + 2, 1, acc);
+        fb_line(fb, fw, fh, x + 3, y + 6, x + 7, y + 10, 1, acc);
+        fb_fill_rect(fb, fw, fh, x + 4, y + 5, 7, 2, acc);
+        fb_fill_rect(fb, fw, fh, x + 9, y + 6, 2, 5, acc);
+        break;
+    case AP_CMD_ZOOM_OUT:
+    case AP_CMD_ZOOM_IN:
+    case AP_CMD_VIEW_100:
+        fb_oval(fb, fw, fh, x + 1, y + 1, 9, 9, AP_COL_SKY, 1, AP_COL_BLACK);
+        fb_line(fb, fw, fh, x + 8, y + 8, x + 12, y + 12, 2, ink);
+        if (cmd == AP_CMD_ZOOM_IN || cmd == AP_CMD_ZOOM_OUT) {
+            fb_fill_rect(fb, fw, fh, x + 3, y + 5, 5, 1, ink);
+            if (cmd == AP_CMD_ZOOM_IN) fb_fill_rect(fb, fw, fh, x + 5, y + 3, 1, 5, ink);
+        } else {
+            fb_fill_rect(fb, fw, fh, x + 5, y + 3, 1, 5, ink);
+        }
+        break;
+    case AP_CMD_VIEW_FIT_WIDTH:
+        fb_fill_rect(fb, fw, fh, x + 2, y + 2, 10, 10, wht);
+        fb_stroke_rect(fb, fw, fh, x + 2, y + 2, 10, 10, 1, ink);
+        fb_fill_rect(fb, fw, fh, x + 4, y + 7, 6, 1, acc);
+        fb_put(fb, fw, fh, x + 5, y + 6, acc); fb_put(fb, fw, fh, x + 5, y + 8, acc);
+        fb_put(fb, fw, fh, x + 8, y + 6, acc); fb_put(fb, fw, fh, x + 8, y + 8, acc);
+        break;
+    case AP_CMD_VIEW_FIT_PAGE:
+        fb_fill_rect(fb, fw, fh, x + 2, y + 1, 10, 12, wht);
+        fb_stroke_rect(fb, fw, fh, x + 2, y + 1, 10, 12, 1, ink);
+        fb_stroke_rect(fb, fw, fh, x + 4, y + 3, 6, 8, 1, acc);
+        break;
+    case AP_CMD_TOGGLE_GRID: {
+        int gx, gy;
+        for (gy = 2; gy <= 11; gy += 3)
+            for (gx = 2; gx <= 11; gx += 3)
+                fb_fill_rect(fb, fw, fh, x + gx, y + gy, 2, 2, acc);
+        break;
+    }
+    case AP_CMD_TOGGLE_SNAP:
+        fb_stroke_rect(fb, fw, fh, x + 3, y + 2, 8, 9, 2, red);
+        fb_fill_rect(fb, fw, fh, x + 3, y + 1, 8, 3, active ? 0xFF6B9BE0U : 0xFFDCE2EAU);
+        fb_fill_rect(fb, fw, fh, x + 3, y + 2, 2, 3, 0xFF9AA4B2U);
+        fb_fill_rect(fb, fw, fh, x + 9, y + 2, 2, 3, 0xFF9AA4B2U);
+        break;
+    case AP_CMD_TOGGLE_RULERS:
+        fb_fill_rect(fb, fw, fh, x + 1, y + 1, 12, 4, gld);
+        fb_fill_rect(fb, fw, fh, x + 1, y + 1, 4, 12, gld);
+        fb_stroke_rect(fb, fw, fh, x + 1, y + 1, 12, 4, 1, ink);
+        fb_stroke_rect(fb, fw, fh, x + 1, y + 1, 4, 12, 1, ink);
+        break;
+
+    /* ---- Tools ---- */
+    case AP_CMD_TOOL_POINTER:
+        fb_line(fb, fw, fh, x + 3, y + 1, x + 3, y + 11, 2, ink);
+        fb_line(fb, fw, fh, x + 3, y + 1, x + 11, y + 8, 2, ink);
+        fb_line(fb, fw, fh, x + 3, y + 9, x + 10, y + 8, 1, ink);
+        fb_line(fb, fw, fh, x + 6, y + 8, x + 9, y + 12, 2, ink);
+        break;
+    case AP_CMD_TOOL_TEXT:
+        fb_fill_rect(fb, fw, fh, x + 4, y + 1, 6, 2, ink);
+        fb_fill_rect(fb, fw, fh, x + 6, y + 2, 2, 10, ink);
+        fb_fill_rect(fb, fw, fh, x + 4, y + 11, 6, 2, ink);
+        break;
+    case AP_CMD_TOOL_BOX_TEXT:
+    case AP_CMD_BOX_NEW_TEXT:
+        fb_fill_rect(fb, fw, fh, x + 1, y + 1, 12, 12, wht);
+        fb_stroke_rect(fb, fw, fh, x + 1, y + 1, 12, 12, 1, acc);
+        fb_fill_rect(fb, fw, fh, x + 3, y + 3, 8, 2, ink);
+        fb_fill_rect(fb, fw, fh, x + 6, y + 4, 2, 7, ink);
+        if (cmd == AP_CMD_BOX_NEW_TEXT) {
+            fb_fill_rect(fb, fw, fh, x + 9, y + 9, 5, 1, grn);
+            fb_fill_rect(fb, fw, fh, x + 11, y + 7, 1, 5, grn);
+        }
+        break;
+    case AP_CMD_TOOL_BOX_GFX:
+    case AP_CMD_BOX_NEW_GFX:
+        fb_fill_rect(fb, fw, fh, x + 1, y + 1, 12, 12, sky);
+        fb_stroke_rect(fb, fw, fh, x + 1, y + 1, 12, 12, 1, ink);
+        fb_fill_rect(fb, fw, fh, x + 9, y + 3, 2, 2, gld);
+        fb_line(fb, fw, fh, x + 2, y + 11, x + 6, y + 6, 1, grn);
+        fb_line(fb, fw, fh, x + 6, y + 6, x + 9, y + 9, 1, grn);
+        fb_line(fb, fw, fh, x + 9, y + 9, x + 12, y + 11, 1, grn);
+        fb_fill_rect(fb, fw, fh, x + 2, y + 10, 10, 2, grn);
+        break;
+    case AP_CMD_TOOL_LINE:
+        fb_line(fb, fw, fh, x + 2, y + 11, x + 11, y + 2, 2, red);
+        break;
+    case AP_CMD_TOOL_RECT:
+        fb_fill_rect(fb, fw, fh, x + 2, y + 2, 10, 10, sky);
+        fb_stroke_rect(fb, fw, fh, x + 2, y + 2, 10, 10, 1, ink);
+        break;
+    case AP_CMD_TOOL_OVAL:
+        fb_oval(fb, fw, fh, x + 1, y + 2, 12, 10, AP_COL_CREAM, 1, AP_COL_NAVY);
+        break;
+    case AP_CMD_TOOL_HAND:
+        fb_fill_rect(fb, fw, fh, x + 4, y + 5, 6, 7, gld);
+        fb_stroke_rect(fb, fw, fh, x + 4, y + 5, 6, 7, 1, ink);
+        fb_fill_rect(fb, fw, fh, x + 4, y + 2, 1, 4, ink);
+        fb_fill_rect(fb, fw, fh, x + 6, y + 1, 1, 5, ink);
+        fb_fill_rect(fb, fw, fh, x + 8, y + 2, 1, 4, ink);
+        fb_fill_rect(fb, fw, fh, x + 2, y + 7, 2, 3, gld);
+        break;
+    case AP_CMD_TOOL_MOP:
+        fb_line(fb, fw, fh, x + 7, y + 1, x + 7, y + 8, 2, gld);
+        fb_fill_rect(fb, fw, fh, x + 3, y + 8, 8, 4, red);
+        fb_stroke_rect(fb, fw, fh, x + 3, y + 8, 8, 4, 1, ink);
+        break;
+    case AP_CMD_TOOL_LINK:
+        fb_stroke_rect(fb, fw, fh, x + 1, y + 4, 6, 6, 1, acc);
+        fb_stroke_rect(fb, fw, fh, x + 7, y + 4, 6, 6, 1, acc);
+        fb_fill_rect(fb, fw, fh, x + 5, y + 6, 4, 2, red);
+        break;
+    case AP_CMD_BOX_TO_FRONT:
+        fb_fill_rect(fb, fw, fh, x + 5, y + 5, 7, 7, 0xFFA0AAB8U);
+        fb_stroke_rect(fb, fw, fh, x + 5, y + 5, 7, 7, 1, ink);
+        fb_fill_rect(fb, fw, fh, x + 2, y + 2, 7, 7, acc);
+        fb_stroke_rect(fb, fw, fh, x + 2, y + 2, 7, 7, 1, wht);
+        break;
+    case AP_CMD_BOX_TO_BACK:
+        fb_fill_rect(fb, fw, fh, x + 2, y + 2, 7, 7, acc);
+        fb_stroke_rect(fb, fw, fh, x + 2, y + 2, 7, 7, 1, ink);
+        fb_fill_rect(fb, fw, fh, x + 5, y + 5, 7, 7, wht);
+        fb_stroke_rect(fb, fw, fh, x + 5, y + 5, 7, 7, 1, ink);
+        break;
+    case AP_CMD_BOX_CLONE:
+        fb_stroke_rect(fb, fw, fh, x + 2, y + 2, 7, 7, 1, ink);
+        fb_fill_rect(fb, fw, fh, x + 5, y + 5, 7, 7, sky);
+        fb_stroke_rect(fb, fw, fh, x + 5, y + 5, 7, 7, 1, acc);
+        break;
+    case AP_CMD_BOX_LOCK:
+        fb_stroke_rect(fb, fw, fh, x + 4, y + 1, 6, 6, 1, ink);
+        fb_fill_rect(fb, fw, fh, x + 3, y + 6, 8, 7, gld);
+        fb_stroke_rect(fb, fw, fh, x + 3, y + 6, 8, 7, 1, ink);
+        break;
+    case AP_CMD_BOX_WRAP:
+        fb_fill_rect(fb, fw, fh, x + 2, y + 2, 10, 1, ink);
+        fb_fill_rect(fb, fw, fh, x + 4, y + 4, 6, 6, sky);
+        fb_stroke_rect(fb, fw, fh, x + 4, y + 4, 6, 6, 1, acc);
+        fb_fill_rect(fb, fw, fh, x + 2, y + 11, 10, 1, ink);
+        break;
+    case AP_CMD_BOX_DELETE:
+        fb_line(fb, fw, fh, x + 3, y + 3, x + 11, y + 11, 2, red);
+        fb_line(fb, fw, fh, x + 11, y + 3, x + 3, y + 11, 2, red);
+        break;
+
+    /* ---- Typography ---- */
+    case AP_CMD_FONT_PICKER:
+        fb_ui_text(fb, fw, fh, x + 1, y + 3, "Aa", acc);
+        break;
+    case AP_CMD_FONT_WORKBENCH:
+        fb_fill_rect(fb, fw, fh, x + 1, y + 1, 12, 12, wht);
+        fb_stroke_rect(fb, fw, fh, x + 1, y + 1, 12, 12, 1, acc);
+        fb_fill_rect(fb, fw, fh, x + 1, y + 1, 12, 3, acc);
+        fb_ui_text(fb, fw, fh, x + 4, y + 5, "A", red);
+        break;
+    case AP_CMD_FONT_OPEN:
+        fb_ui_text(fb, fw, fh, x + 1, y + 3, "T+", grn);
+        break;
+    case AP_CMD_SIZE_DEC:
+        fb_ui_text(fb, fw, fh, x + 1, y + 4, "a-", ink);
+        break;
+    case AP_CMD_SIZE_INC:
+        fb_ui_text(fb, fw, fh, x + 1, y + 2, "A+", acc);
+        break;
+    case AP_CMD_STYLE_PLAIN:
+        fb_ui_text(fb, fw, fh, x + 3, y + 3, "P", ink);
+        break;
+    case AP_CMD_STYLE_BOLD:
+        fb_ui_text(fb, fw, fh, x + 3, y + 3, "B", ink);
+        fb_ui_text(fb, fw, fh, x + 4, y + 3, "B", ink);
+        break;
+    case AP_CMD_STYLE_ITALIC:
+        fb_line(fb, fw, fh, x + 6, y + 2, x + 10, y + 2, 1, ink);
+        fb_line(fb, fw, fh, x + 8, y + 2, x + 5, y + 11, 2, ink);
+        fb_line(fb, fw, fh, x + 3, y + 11, x + 7, y + 11, 1, ink);
+        break;
+    case AP_CMD_STYLE_UNDER:
+        fb_ui_text(fb, fw, fh, x + 3, y + 2, "U", ink);
+        fb_fill_rect(fb, fw, fh, x + 3, y + 11, 8, 1, ink);
+        break;
+    case AP_CMD_ALIGN_LEFT:
+        fb_fill_rect(fb, fw, fh, x + 2, y + 2, 10, 2, ink);
+        fb_fill_rect(fb, fw, fh, x + 2, y + 5, 7, 2, ink);
+        fb_fill_rect(fb, fw, fh, x + 2, y + 8, 9, 2, ink);
+        fb_fill_rect(fb, fw, fh, x + 2, y + 11, 6, 1, ink);
+        break;
+    case AP_CMD_ALIGN_CENTER:
+        fb_fill_rect(fb, fw, fh, x + 2, y + 2, 10, 2, ink);
+        fb_fill_rect(fb, fw, fh, x + 4, y + 5, 6, 2, ink);
+        fb_fill_rect(fb, fw, fh, x + 3, y + 8, 8, 2, ink);
+        fb_fill_rect(fb, fw, fh, x + 4, y + 11, 6, 1, ink);
+        break;
+    case AP_CMD_ALIGN_RIGHT:
+        fb_fill_rect(fb, fw, fh, x + 2, y + 2, 10, 2, ink);
+        fb_fill_rect(fb, fw, fh, x + 5, y + 5, 7, 2, ink);
+        fb_fill_rect(fb, fw, fh, x + 3, y + 8, 9, 2, ink);
+        fb_fill_rect(fb, fw, fh, x + 6, y + 11, 6, 1, ink);
+        break;
+    case AP_CMD_ALIGN_JUSTIFY:
+        fb_fill_rect(fb, fw, fh, x + 2, y + 2, 10, 2, ink);
+        fb_fill_rect(fb, fw, fh, x + 2, y + 5, 10, 2, ink);
+        fb_fill_rect(fb, fw, fh, x + 2, y + 8, 10, 2, ink);
+        fb_fill_rect(fb, fw, fh, x + 2, y + 11, 10, 1, ink);
+        break;
+    case AP_CMD_LEAD_DEC:
+    case AP_CMD_LEAD_INC:
+        fb_fill_rect(fb, fw, fh, x + 2, y + 3, 7, 2, ink);
+        fb_fill_rect(fb, fw, fh, x + 2, y + 8, 7, 2, ink);
+        fb_fill_rect(fb, fw, fh, x + 11, y + 2, 1, 9, acc);
+        break;
+    case AP_CMD_COLOR_CYCLE:
+        fb_fill_rect(fb, fw, fh, x + 1, y + 2, 4, 10, red);
+        fb_fill_rect(fb, fw, fh, x + 5, y + 2, 4, 10, grn);
+        fb_fill_rect(fb, fw, fh, x + 9, y + 2, 4, 10, acc);
+        fb_stroke_rect(fb, fw, fh, x + 1, y + 2, 12, 10, 1, ink);
+        break;
+    case AP_CMD_TAG_HEADLINE:
+        fb_fill_rect(fb, fw, fh, x + 1, y + 2, 12, 4, acc);
+        fb_fill_rect(fb, fw, fh, x + 1, y + 8, 9, 2, ink);
+        break;
+    case AP_CMD_TAG_BODY:
+        fb_fill_rect(fb, fw, fh, x + 2, y + 2, 10, 1, ink);
+        fb_fill_rect(fb, fw, fh, x + 2, y + 5, 10, 1, ink);
+        fb_fill_rect(fb, fw, fh, x + 2, y + 8, 10, 1, ink);
+        fb_fill_rect(fb, fw, fh, x + 2, y + 11, 7, 1, ink);
+        break;
+    case AP_CMD_TAG_QUOTE:
+        fb_fill_rect(fb, fw, fh, x + 2, y + 2, 10, 10, 0xFFFAF6E8U);
+        fb_stroke_rect(fb, fw, fh, x + 2, y + 2, 10, 10, 1, gld);
+        fb_ui_text(fb, fw, fh, x + 4, y + 3, "\"", acc);
+        break;
+    case AP_CMD_BOX_FILL_CYCLE:
+        fb_fill_rect(fb, fw, fh, x + 2, y + 2, 10, 10, gld);
+        fb_stroke_rect(fb, fw, fh, x + 2, y + 2, 10, 10, 1, ink);
+        break;
+    case AP_CMD_BOX_BORDER_CYCLE:
+        fb_stroke_rect(fb, fw, fh, x + 2, y + 2, 10, 10, 2, ink);
+        break;
+
+    /* ---- Insert & Export ---- */
+    case AP_CMD_IMPORT_ANY:
+    case AP_CMD_IMPORT_GFX:
+    case AP_CMD_IMPORT_TEXT:
+        fb_fill_rect(fb, fw, fh, x + 4, y + 1, 9, 12, wht);
+        fb_stroke_rect(fb, fw, fh, x + 4, y + 1, 9, 12, 1, ink);
+        fb_fill_rect(fb, fw, fh, x + 1, y + 6, 7, 2, grn);
+        fb_line(fb, fw, fh, x + 5, y + 4, x + 8, y + 7, 1, grn);
+        fb_line(fb, fw, fh, x + 5, y + 10, x + 8, y + 7, 1, grn);
+        break;
+    case AP_CMD_EXPORT_DT_IMG:
+        fb_fill_rect(fb, fw, fh, x + 1, y + 1, 9, 12, sky);
+        fb_stroke_rect(fb, fw, fh, x + 1, y + 1, 9, 12, 1, ink);
+        fb_fill_rect(fb, fw, fh, x + 6, y + 6, 7, 2, acc);
+        fb_line(fb, fw, fh, x + 10, y + 4, x + 13, y + 7, 1, acc);
+        fb_line(fb, fw, fh, x + 10, y + 10, x + 13, y + 7, 1, acc);
+        break;
+    case AP_CMD_PAGE_ADD:
+        fb_fill_rect(fb, fw, fh, x + 2, y + 1, 9, 12, wht);
+        fb_stroke_rect(fb, fw, fh, x + 2, y + 1, 9, 12, 1, ink);
+        fb_fill_rect(fb, fw, fh, x + 5, y + 6, 5, 1, grn);
+        fb_fill_rect(fb, fw, fh, x + 7, y + 4, 1, 5, grn);
+        break;
+    case AP_CMD_PAGE_SETUP:
+        fb_fill_rect(fb, fw, fh, x + 2, y + 1, 10, 12, wht);
+        fb_stroke_rect(fb, fw, fh, x + 2, y + 1, 10, 12, 1, ink);
+        fb_stroke_rect(fb, fw, fh, x + 4, y + 3, 6, 8, 1, acc);
+        break;
+    case AP_CMD_BOX_ALTER:
+        fb_fill_rect(fb, fw, fh, x + 2, y + 3, 10, 2, ink);
+        fb_fill_rect(fb, fw, fh, x + 2, y + 9, 10, 2, ink);
+        fb_fill_rect(fb, fw, fh, x + 4, y + 1, 3, 5, acc);
+        fb_fill_rect(fb, fw, fh, x + 8, y + 7, 3, 5, red);
+        break;
+    default:
+        break;
+    }
+}
+
 /* ==================== Top Tabbed Toolbars ==================== */
+
+#define AP_TB_ROW_H 38
 
 static void add_btn(ApApp *app, int x, int y, int w, int h, int cmd, int active, int is_tab, const char *label)
 {
@@ -642,30 +995,30 @@ static void draw_toolbar_row_file(ApApp *app, int y)
 {
     int x = 6;
     struct { const char *lbl; int w; int cmd; int act; } items[] = {
-        { "New",   34, AP_CMD_NEW, 0 },
+        { "New",   38, AP_CMD_NEW, 0 },
         { "Open",  40, AP_CMD_OPEN, 0 },
         { "Save",  40, AP_CMD_SAVE, 0 },
-        { "PDF",   34, AP_CMD_EXPORT_PDF_PAGE, 0 },
+        { "PDF",   38, AP_CMD_EXPORT_PDF_PAGE, 0 },
         { "DOCX",  42, AP_CMD_SAVE_DOCX, 0 },
-        { "Cut",   32, AP_CMD_CUT, 0 },
-        { "Copy",  38, AP_CMD_COPY, 0 },
+        { "Cut",   36, AP_CMD_CUT, 0 },
+        { "Copy",  40, AP_CMD_COPY, 0 },
         { "Paste", 44, AP_CMD_PASTE, 0 },
-        { "Undo",  38, AP_CMD_UNDO, 0 },
-        { "Z-",    24, AP_CMD_ZOOM_OUT, 0 },
-        { "100%",  38, AP_CMD_VIEW_100, app->zoom_pct == 100 && app->fit_mode == 0 },
-        { "Z+",    24, AP_CMD_ZOOM_IN, 0 },
-        { "FW",    26, AP_CMD_VIEW_FIT_WIDTH, app->fit_mode == 1 },
-        { "FP",    26, AP_CMD_VIEW_FIT_PAGE, app->fit_mode == 2 },
-        { "Grid",  38, AP_CMD_TOGGLE_GRID, app->prefs.show_grid },
-        { "Snap",  38, AP_CMD_TOGGLE_SNAP, app->prefs.snap_grid },
-        { "Rul",   30, AP_CMD_TOGGLE_RULERS, app->prefs.show_rulers }
+        { "Undo",  40, AP_CMD_UNDO, 0 },
+        { "Z-",    30, AP_CMD_ZOOM_OUT, 0 },
+        { "100%",  40, AP_CMD_VIEW_100, app->zoom_pct == 100 && app->fit_mode == 0 },
+        { "Z+",    30, AP_CMD_ZOOM_IN, 0 },
+        { "FW",    30, AP_CMD_VIEW_FIT_WIDTH, app->fit_mode == 1 },
+        { "FP",    30, AP_CMD_VIEW_FIT_PAGE, app->fit_mode == 2 },
+        { "Grid",  40, AP_CMD_TOGGLE_GRID, app->prefs.show_grid },
+        { "Snap",  40, AP_CMD_TOGGLE_SNAP, app->prefs.snap_grid },
+        { "Rul",   34, AP_CMD_TOGGLE_RULERS, app->prefs.show_rulers }
     };
     size_t i;
-    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y, app->fb_w, 28, 0xFFC8CED8U);
-    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y + 27, app->fb_w, 1, 0xFF6A7280U);
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y, app->fb_w, AP_TB_ROW_H, 0xFFC8CED8U);
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y + AP_TB_ROW_H - 1, app->fb_w, 1, 0xFF6A7280U);
     for (i = 0; i < sizeof(items) / sizeof(items[0]); i++) {
         if (x + items[i].w > app->fb_w - 4) break;
-        add_btn(app, x, y + 3, items[i].w, 22, items[i].cmd, items[i].act, 0, items[i].lbl);
+        add_btn(app, x, y + 2, items[i].w, AP_TB_ROW_H - 5, items[i].cmd, items[i].act, 0, items[i].lbl);
         x += items[i].w + 3;
     }
 }
@@ -675,29 +1028,29 @@ static void draw_toolbar_row_tools(ApApp *app, int y)
     int x = 6;
     ApBox *sel = ap_doc_selected_box(&app->doc);
     struct { const char *lbl; int w; int cmd; int act; } items[] = {
-        { "Ptr",   32, AP_CMD_TOOL_POINTER,  app->active_tool == AP_TOOL_POINTER },
-        { "Text",  38, AP_CMD_TOOL_TEXT,     app->active_tool == AP_TOOL_TEXT },
-        { "TBox",  38, AP_CMD_TOOL_BOX_TEXT, app->active_tool == AP_TOOL_BOX_TEXT },
-        { "GBox",  38, AP_CMD_TOOL_BOX_GFX,  app->active_tool == AP_TOOL_BOX_GFX },
-        { "Line",  36, AP_CMD_TOOL_LINE,     app->active_tool == AP_TOOL_LINE },
-        { "Rect",  36, AP_CMD_TOOL_RECT,     app->active_tool == AP_TOOL_RECT },
-        { "Oval",  36, AP_CMD_TOOL_OVAL,     app->active_tool == AP_TOOL_OVAL },
-        { "Hand",  38, AP_CMD_TOOL_HAND,     app->active_tool == AP_TOOL_HAND },
-        { "Mop",   32, AP_CMD_TOOL_MOP,      app->active_tool == AP_TOOL_MOP },
-        { "Link",  36, AP_CMD_TOOL_LINK,     app->active_tool == AP_TOOL_LINK },
-        { "Front", 42, AP_CMD_BOX_TO_FRONT,  0 },
-        { "Back",  38, AP_CMD_BOX_TO_BACK,   0 },
-        { "Clone", 42, AP_CMD_BOX_CLONE,     0 },
-        { "Lock",  38, AP_CMD_BOX_LOCK,      sel ? sel->locked : 0 },
-        { "Wrap",  38, AP_CMD_BOX_WRAP,      sel ? sel->wrap_around : 0 },
-        { "Del",   32, AP_CMD_BOX_DELETE,    0 }
+        { "Ptr",   36, AP_CMD_TOOL_POINTER,  app->active_tool == AP_TOOL_POINTER },
+        { "Text",  40, AP_CMD_TOOL_TEXT,     app->active_tool == AP_TOOL_TEXT },
+        { "TBox",  40, AP_CMD_TOOL_BOX_TEXT, app->active_tool == AP_TOOL_BOX_TEXT },
+        { "GBox",  40, AP_CMD_TOOL_BOX_GFX,  app->active_tool == AP_TOOL_BOX_GFX },
+        { "Line",  38, AP_CMD_TOOL_LINE,     app->active_tool == AP_TOOL_LINE },
+        { "Rect",  38, AP_CMD_TOOL_RECT,     app->active_tool == AP_TOOL_RECT },
+        { "Oval",  38, AP_CMD_TOOL_OVAL,     app->active_tool == AP_TOOL_OVAL },
+        { "Hand",  40, AP_CMD_TOOL_HAND,     app->active_tool == AP_TOOL_HAND },
+        { "Mop",   36, AP_CMD_TOOL_MOP,      app->active_tool == AP_TOOL_MOP },
+        { "Link",  38, AP_CMD_TOOL_LINK,     app->active_tool == AP_TOOL_LINK },
+        { "Front", 44, AP_CMD_BOX_TO_FRONT,  0 },
+        { "Back",  40, AP_CMD_BOX_TO_BACK,   0 },
+        { "Clone", 44, AP_CMD_BOX_CLONE,     0 },
+        { "Lock",  40, AP_CMD_BOX_LOCK,      sel ? sel->locked : 0 },
+        { "Wrap",  40, AP_CMD_BOX_WRAP,      sel ? sel->wrap_around : 0 },
+        { "Del",   36, AP_CMD_BOX_DELETE,    0 }
     };
     size_t i;
-    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y, app->fb_w, 28, 0xFFC8CED8U);
-    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y + 27, app->fb_w, 1, 0xFF6A7280U);
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y, app->fb_w, AP_TB_ROW_H, 0xFFC8CED8U);
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y + AP_TB_ROW_H - 1, app->fb_w, 1, 0xFF6A7280U);
     for (i = 0; i < sizeof(items) / sizeof(items[0]); i++) {
         if (x + items[i].w > app->fb_w - 4) break;
-        add_btn(app, x, y + 3, items[i].w, 22, items[i].cmd, items[i].act, 0, items[i].lbl);
+        add_btn(app, x, y + 2, items[i].w, AP_TB_ROW_H - 5, items[i].cmd, items[i].act, 0, items[i].lbl);
         x += items[i].w + 3;
     }
 }
@@ -712,31 +1065,31 @@ static void draw_toolbar_row_type(ApApp *app, int y)
         { "Fonts",  46, AP_CMD_FONT_PICKER,    0 },
         { "WBFont", 50, AP_CMD_FONT_WORKBENCH, 0 },
         { "TTF+",   38, AP_CMD_FONT_OPEN,      0 },
-        { "Sz-",    30, AP_CMD_SIZE_DEC,       0 },
-        { "Sz+",    30, AP_CMD_SIZE_INC,       0 },
-        { "P",      20, AP_CMD_STYLE_PLAIN,    sf == 0 },
-        { "B",      20, AP_CMD_STYLE_BOLD,     (sf & FW_STYLE_BOLD) != 0 },
-        { "I",      20, AP_CMD_STYLE_ITALIC,   (sf & FW_STYLE_ITALIC) != 0 },
-        { "U",      20, AP_CMD_STYLE_UNDER,    (sf & FW_STYLE_UNDERLINE) != 0 },
-        { "L",      20, AP_CMD_ALIGN_LEFT,     al == AP_ALIGN_LEFT },
-        { "C",      20, AP_CMD_ALIGN_CENTER,   al == AP_ALIGN_CENTER },
-        { "R",      20, AP_CMD_ALIGN_RIGHT,    al == AP_ALIGN_RIGHT },
-        { "J",      20, AP_CMD_ALIGN_JUSTIFY,  al == AP_ALIGN_JUSTIFY },
-        { "Ld-",    30, AP_CMD_LEAD_DEC,       0 },
-        { "Ld+",    30, AP_CMD_LEAD_INC,       0 },
-        { "Col",    32, AP_CMD_COLOR_CYCLE,    0 },
-        { "Head",   38, AP_CMD_TAG_HEADLINE,   sel && sel->style_tag == 1 },
-        { "Body",   38, AP_CMD_TAG_BODY,       sel && sel->style_tag == 0 },
+        { "Sz-",    32, AP_CMD_SIZE_DEC,       0 },
+        { "Sz+",    32, AP_CMD_SIZE_INC,       0 },
+        { "P",      26, AP_CMD_STYLE_PLAIN,    sf == 0 },
+        { "B",      26, AP_CMD_STYLE_BOLD,     (sf & FW_STYLE_BOLD) != 0 },
+        { "I",      26, AP_CMD_STYLE_ITALIC,   (sf & FW_STYLE_ITALIC) != 0 },
+        { "U",      26, AP_CMD_STYLE_UNDER,    (sf & FW_STYLE_UNDERLINE) != 0 },
+        { "L",      26, AP_CMD_ALIGN_LEFT,     al == AP_ALIGN_LEFT },
+        { "C",      26, AP_CMD_ALIGN_CENTER,   al == AP_ALIGN_CENTER },
+        { "R",      26, AP_CMD_ALIGN_RIGHT,    al == AP_ALIGN_RIGHT },
+        { "J",      26, AP_CMD_ALIGN_JUSTIFY,  al == AP_ALIGN_JUSTIFY },
+        { "Ld-",    32, AP_CMD_LEAD_DEC,       0 },
+        { "Ld+",    32, AP_CMD_LEAD_INC,       0 },
+        { "Col",    34, AP_CMD_COLOR_CYCLE,    0 },
+        { "Head",   40, AP_CMD_TAG_HEADLINE,   sel && sel->style_tag == 1 },
+        { "Body",   40, AP_CMD_TAG_BODY,       sel && sel->style_tag == 0 },
         { "Quote",  44, AP_CMD_TAG_QUOTE,      sel && sel->style_tag == 4 },
         { "Fill",   36, AP_CMD_BOX_FILL_CYCLE, 0 },
-        { "Brd",    32, AP_CMD_BOX_BORDER_CYCLE, 0 }
+        { "Brd",    34, AP_CMD_BOX_BORDER_CYCLE, 0 }
     };
     size_t i;
-    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y, app->fb_w, 28, 0xFFC8CED8U);
-    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y + 27, app->fb_w, 1, 0xFF6A7280U);
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y, app->fb_w, AP_TB_ROW_H, 0xFFC8CED8U);
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y + AP_TB_ROW_H - 1, app->fb_w, 1, 0xFF6A7280U);
     for (i = 0; i < sizeof(items) / sizeof(items[0]); i++) {
         if (x + items[i].w > app->fb_w - 4) break;
-        add_btn(app, x, y + 3, items[i].w, 22, items[i].cmd, items[i].act, 0, items[i].lbl);
+        add_btn(app, x, y + 2, items[i].w, AP_TB_ROW_H - 5, items[i].cmd, items[i].act, 0, items[i].lbl);
         x += items[i].w + 3;
     }
 }
@@ -745,27 +1098,27 @@ static void draw_toolbar_row_insert(ApApp *app, int y)
 {
     int x = 6;
     struct { const char *lbl; int w; int cmd; int act; } items[] = {
-        { "+Text",   44, AP_CMD_BOX_NEW_TEXT,     0 },
-        { "+Gfx",    40, AP_CMD_BOX_NEW_GFX,      0 },
-        { "ImpDT",   46, AP_CMD_IMPORT_ANY,       0 },
-        { "ImpGfx",  50, AP_CMD_IMPORT_GFX,       0 },
-        { "ImpTxt",  50, AP_CMD_IMPORT_TEXT,      0 },
-        { "PDFDoc",  50, AP_CMD_EXPORT_PDF_DOC,   0 },
-        { "PDFPg",   46, AP_CMD_EXPORT_PDF_PAGE,  0 },
-        { "PDFSel",  50, AP_CMD_EXPORT_PDF_SEL,   0 },
-        { "Word",    40, AP_CMD_SAVE_DOCX,        0 },
-        { "RTF",     34, AP_CMD_SAVE_RTF,         0 },
-        { "ExpDT",   46, AP_CMD_EXPORT_DT_IMG,    0 },
-        { "+Page",   44, AP_CMD_PAGE_ADD,         0 },
-        { "Setup",   44, AP_CMD_PAGE_SETUP,       0 },
-        { "Alter",   44, AP_CMD_BOX_ALTER,        0 }
+        { "+Text",   46, AP_CMD_BOX_NEW_TEXT,     0 },
+        { "+Gfx",    42, AP_CMD_BOX_NEW_GFX,      0 },
+        { "ImpDT",   48, AP_CMD_IMPORT_ANY,       0 },
+        { "ImpGfx",  52, AP_CMD_IMPORT_GFX,       0 },
+        { "ImpTxt",  52, AP_CMD_IMPORT_TEXT,      0 },
+        { "PDFDoc",  52, AP_CMD_EXPORT_PDF_DOC,   0 },
+        { "PDFPg",   48, AP_CMD_EXPORT_PDF_PAGE,  0 },
+        { "PDFSel",  52, AP_CMD_EXPORT_PDF_SEL,   0 },
+        { "Word",    42, AP_CMD_SAVE_DOCX,        0 },
+        { "RTF",     36, AP_CMD_SAVE_RTF,         0 },
+        { "ExpDT",   48, AP_CMD_EXPORT_DT_IMG,    0 },
+        { "+Page",   46, AP_CMD_PAGE_ADD,         0 },
+        { "Setup",   46, AP_CMD_PAGE_SETUP,       0 },
+        { "Alter",   46, AP_CMD_BOX_ALTER,        0 }
     };
     size_t i;
-    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y, app->fb_w, 28, 0xFFC8CED8U);
-    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y + 27, app->fb_w, 1, 0xFF6A7280U);
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y, app->fb_w, AP_TB_ROW_H, 0xFFC8CED8U);
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y + AP_TB_ROW_H - 1, app->fb_w, 1, 0xFF6A7280U);
     for (i = 0; i < sizeof(items) / sizeof(items[0]); i++) {
         if (x + items[i].w > app->fb_w - 4) break;
-        add_btn(app, x, y + 3, items[i].w, 22, items[i].cmd, items[i].act, 0, items[i].lbl);
+        add_btn(app, x, y + 2, items[i].w, AP_TB_ROW_H - 5, items[i].cmd, items[i].act, 0, items[i].lbl);
         x += items[i].w + 3;
     }
 }
@@ -799,12 +1152,12 @@ static void render_toolbars(ApApp *app)
         else if (app->prefs.active_tab == AP_TAB_TOOLS) draw_toolbar_row_tools(app, y);
         else if (app->prefs.active_tab == AP_TAB_TYPE) draw_toolbar_row_type(app, y);
         else draw_toolbar_row_insert(app, y);
-        y += 28;
+        y += AP_TB_ROW_H;
     } else {
-        if (app->prefs.show_tb_file)   { draw_toolbar_row_file(app, y);   y += 28; }
-        if (app->prefs.show_tb_tools)  { draw_toolbar_row_tools(app, y);  y += 28; }
-        if (app->prefs.show_tb_type)   { draw_toolbar_row_type(app, y);   y += 28; }
-        if (app->prefs.show_tb_insert) { draw_toolbar_row_insert(app, y); y += 28; }
+        if (app->prefs.show_tb_file)   { draw_toolbar_row_file(app, y);   y += AP_TB_ROW_H; }
+        if (app->prefs.show_tb_tools)  { draw_toolbar_row_tools(app, y);  y += AP_TB_ROW_H; }
+        if (app->prefs.show_tb_type)   { draw_toolbar_row_type(app, y);   y += AP_TB_ROW_H; }
+        if (app->prefs.show_tb_insert) { draw_toolbar_row_insert(app, y); y += AP_TB_ROW_H; }
     }
     app->toolbar_h = y;
 
@@ -824,16 +1177,28 @@ static void render_toolbars(ApApp *app)
             } else {
                 fg = 0xFF1E2430U;
             }
+            {
+                int lw = (int)strlen(b->label) * 7;
+                int tx = b->x + (b->w - lw) / 2;
+                int ty = b->y + (b->h - 8) / 2;
+                fb_ui_text(app->fb, app->fb_w, app->fb_h, tx, ty, b->label, fg);
+            }
         } else {
             fill = b->active ? 0xFF6B9BE0U : 0xFFDCE2EAU;
             if (b->active) fg = 0xFFFFFFFFU;
             fb_bevel_rect(app->fb, app->fb_w, app->fb_h, b->x, b->y, b->w, b->h, fill, b->active);
-        }
-        {
-            int lw = (int)strlen(b->label) * 7;
-            int tx = b->x + (b->w - lw) / 2;
-            int ty = b->y + (b->h - 8) / 2;
-            fb_ui_text(app->fb, app->fb_w, app->fb_h, tx, ty, b->label, fg);
+            if (b->h >= 30) {
+                /* Icon-above-label button */
+                draw_btn_icon(app->fb, app->fb_w, app->fb_h, b->x + (b->w - 14) / 2, b->y + 3, b->cmd, b->active);
+                int lw = (int)strlen(b->label) * 7;
+                int tx = b->x + (b->w - lw) / 2;
+                fb_ui_text(app->fb, app->fb_w, app->fb_h, tx, b->y + b->h - 11, b->label, fg);
+            } else {
+                int lw = (int)strlen(b->label) * 7;
+                int tx = b->x + (b->w - lw) / 2;
+                int ty = b->y + (b->h - 8) / 2;
+                fb_ui_text(app->fb, app->fb_w, app->fb_h, tx, ty, b->label, fg);
+            }
         }
     }
 }

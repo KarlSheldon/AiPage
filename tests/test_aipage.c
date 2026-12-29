@@ -164,7 +164,7 @@ int main(void)
         app->prefs.tabbed_toolbars = 1;
         app->prefs.active_tab = AP_TAB_TOOLS;
         ap_render_app(app);
-        CHECK(app->toolbar_h == 50, "Tabbed top toolbar height is 50px (22px tabs + 28px bar)");
+        CHECK(app->toolbar_h == 60, "Tabbed top toolbar height is 60px (22px tabs + 38px icon bar)");
         CHECK(ap_export_ppm(app->fb, app->fb_w, app->fb_h, "build/host/aipage_preview.ppm"),
               "Rendered WYSIWYG workspace screenshot to PPM");
     }
