@@ -1,0 +1,1066 @@
+#include "ap.h"
+#include "font_data.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* ==================== 2D Framebuffer Primitives ==================== */
+
+static void fb_put(uint32_t *fb, int fw, int fh, int x, int y, uint32_t col)
+{
+    if (x >= 0 && y >= 0 && x < fw && y < fh) fb[y * fw + x] = col;
+}
+
+static void fb_blend(uint32_t *fb, int fw, int fh, int x, int y, uint32_t col, uint8_t alpha)
+{
+    uint32_t dst, r, g, b;
+    if (x < 0 || y < 0 || x >= fw || y >= fh || alpha == 0) return;
+    if (alpha == 255) { fb[y * fw + x] = col | 0xFF000000U; return; }
+    dst = fb[y * fw + x];
+    r = ((((col >> 16) & 0xFFU) * alpha) + (((dst >> 16) & 0xFFU) * (255U - alpha))) / 255U;
+    g = ((((col >> 8)  & 0xFFU) * alpha) + (((dst >> 8)  & 0xFFU) * (255U - alpha))) / 255U;
+    b = (((col & 0xFFU)         * alpha) + ((dst & 0xFFU)         * (255U - alpha))) / 255U;
+    fb[y * fw + x] = 0xFF000000U | (r << 16) | (g << 8) | b;
+}
+
+static void fb_fill_rect(uint32_t *fb, int fw, int fh, int x, int y, int w, int h, uint32_t col)
+{
+    int x0 = x < 0 ? 0 : x;
+    int y0 = y < 0 ? 0 : y;
+    int x1 = x + w > fw ? fw : x + w;
+    int y1 = y + h > fh ? fh : y + h;
+    int px, py;
+    for (py = y0; py < y1; py++) {
+        uint32_t *row = fb + py * fw;
+        for (px = x0; px < x1; px++) row[px] = col;
+    }
+}
+
+static void fb_stroke_rect(uint32_t *fb, int fw, int fh, int x, int y, int w, int h, int thick, uint32_t col)
+{
+    if (thick < 1) thick = 1;
+    fb_fill_rect(fb, fw, fh, x, y, w, thick, col);
+    fb_fill_rect(fb, fw, fh, x, y + h - thick, w, thick, col);
+    fb_fill_rect(fb, fw, fh, x, y, thick, h, col);
+    fb_fill_rect(fb, fw, fh, x + w - thick, y, thick, h, col);
+}
+
+static void fb_bevel_rect(uint32_t *fb, int fw, int fh, int x, int y, int w, int h,
+                          uint32_t fill, int pressed)
+{
+    uint32_t hi = pressed ? 0xFF4C5460U : 0xFFFFFFFFU;
+    uint32_t lo = pressed ? 0xFFEAEFF6U : 0xFF5A6270U;
+    fb_fill_rect(fb, fw, fh, x, y, w, h, fill);
+    fb_fill_rect(fb, fw, fh, x, y, w, 1, hi);
+    fb_fill_rect(fb, fw, fh, x, y, 1, h, hi);
+    fb_fill_rect(fb, fw, fh, x, y + h - 1, w, 1, lo);
+    fb_fill_rect(fb, fw, fh, x + w - 1, y, 1, h, lo);
+}
+
+static void fb_line(uint32_t *fb, int fw, int fh, int x0, int y0, int x1, int y1, int thick, uint32_t col)
+{
+    int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+    int dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+    int err = dx + dy, t = thick > 1 ? thick : 1, half = t / 2;
+    for (;;) {
+        if (t == 1) fb_put(fb, fw, fh, x0, y0, col);
+        else fb_fill_rect(fb, fw, fh, x0 - half, y0 - half, t, t, col);
+        if (x0 == x1 && y0 == y1) break;
+        int e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+}
+
+static void fb_dashed_hline(uint32_t *fb, int fw, int fh, int x0, int x1, int y, uint32_t col)
+{
+    int x;
+    for (x = x0; x <= x1; x++) {
+        if (((x - x0) & 7) < 4) fb_put(fb, fw, fh, x, y, col);
+    }
+}
+
+static void fb_dashed_vline(uint32_t *fb, int fw, int fh, int x, int y0, int y1, uint32_t col)
+{
+    int y;
+    for (y = y0; y <= y1; y++) {
+        if (((y - y0) & 7) < 4) fb_put(fb, fw, fh, x, y, col);
+    }
+}
+
+static void fb_oval(uint32_t *fb, int fw, int fh, int x, int y, int w, int h,
+                    uint8_t fill_col, int border_px, uint8_t border_col)
+{
+    double cx = x + w * 0.5, cy = y + h * 0.5;
+    double rx = w * 0.5, ry = h * 0.5;
+    int px, py;
+    if (rx < 1.0 || ry < 1.0) return;
+    double irx = rx - border_px, iry = ry - border_px;
+    uint32_t fc = ap_color_argb(fill_col);
+    uint32_t bc = ap_color_argb(border_col);
+    for (py = y; py < y + h; py++) {
+        if (py < 0 || py >= fh) continue;
+        double dy = (py + 0.5 - cy);
+        for (px = x; px < x + w; px++) {
+            if (px < 0 || px >= fw) continue;
+            double dx = (px + 0.5 - cx);
+            double d = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry);
+            if (d <= 1.0) {
+                int in_inner = (irx > 0.5 && iry > 0.5) &&
+                               ((dx * dx) / (irx * irx) + (dy * dy) / (iry * iry) <= 1.0);
+                if (!in_inner && border_px > 0) fb[py * fw + px] = bc;
+                else if (fill_col != AP_COL_NONE) fb[py * fw + px] = fc;
+            }
+        }
+    }
+}
+
+/* Built-in 8x8 UI font drawing */
+static void fb_ui_text(uint32_t *fb, int fw, int fh, int x, int y, const char *s, uint32_t col)
+{
+    int cx = x;
+    if (!s) return;
+    while (*s) {
+        unsigned char ch = (unsigned char)*s++;
+        if (ch >= 32 && ch < 127) {
+            const uint8_t *g = fw_font8x8[ch - 32];
+            int r, c;
+            for (r = 0; r < 8; r++) {
+                uint8_t bits = g[r];
+                for (c = 0; c < 8; c++) {
+                    if (bits & (0x80U >> c)) fb_put(fb, fw, fh, cx + c, y + r, col);
+                }
+            }
+        }
+        cx += 7;
+    }
+}
+
+/* ==================== Coordinate Conversions ==================== */
+
+int ap_dp_to_px(const ApApp *app, int32_t dp)
+{
+    int dpi = (app && app->prefs.dpi > 0) ? app->prefs.dpi : 96;
+    int zoom = (app && app->zoom_pct > 0) ? app->zoom_pct : 100;
+    return (int)(((int64_t)dp * dpi * zoom) / (720LL * 100LL));
+}
+
+int32_t ap_px_to_dp(const ApApp *app, int px)
+{
+    int dpi = (app && app->prefs.dpi > 0) ? app->prefs.dpi : 96;
+    int zoom = (app && app->zoom_pct > 0) ? app->zoom_pct : 100;
+    int64_t denom = (int64_t)dpi * zoom;
+    if (denom <= 0) denom = 9600;
+    return (int32_t)(((int64_t)px * 72000LL) / denom);
+}
+
+void ap_page_origin_px(const ApApp *app, int *ox, int *oy)
+{
+    const ApPage *pg = ap_doc_active_page_c(&app->doc);
+    int pw = pg ? ap_dp_to_px(app, pg->width_dp) : 600;
+    int view_x = app->ruler_w;
+    int view_y = app->toolbar_h + app->ruler_h;
+    int view_w = app->win_w - view_x;
+    int base_x = view_x + (view_w > pw + 40 ? (view_w - pw) / 2 : 24);
+    int base_y = view_y + 20;
+    if (ox) *ox = base_x - app->scroll_x;
+    if (oy) *oy = base_y - app->scroll_y;
+}
+
+/* ==================== Toolbar Icons (16x16 ARGB32 for toolbar.library) ==================== */
+
+static uint32_t s_icons[AP_ICON_COUNT][AP_ICON_DIM * AP_ICON_DIM];
+static int s_icons_ready = 0;
+
+static void init_toolbar_icons(void)
+{
+    int i, x, y;
+    if (s_icons_ready) return;
+    s_icons_ready = 1;
+    memset(s_icons, 0, sizeof(s_icons));
+    for (i = 0; i < AP_ICON_COUNT; i++) {
+        uint32_t *ic = s_icons[i];
+        uint32_t bg = (i == AP_ICON_PDF) ? 0xFFC02028U :
+                      (i == AP_ICON_WORD) ? 0xFF1E4E98U :
+                      (i == AP_ICON_TEXTBOX) ? 0xFF285888U :
+                      (i == AP_ICON_GFXBOX) ? 0xFF247850U : 0xFF3A4454U;
+        for (y = 1; y < 15; y++) {
+            for (x = 1; x < 15; x++) {
+                ic[y * 16 + x] = (x == 1 || x == 14 || y == 1 || y == 14) ? 0xFF181C24U : bg;
+            }
+        }
+        /* Draw a crisp letter badge inside */
+        char ch = (i == AP_ICON_TEXTBOX) ? 'T' : (i == AP_ICON_GFXBOX) ? 'G' :
+                  (i == AP_ICON_BOLD) ? 'B' : (i == AP_ICON_ITALIC) ? 'I' :
+                  (i == AP_ICON_UNDER) ? 'U' : (i == AP_ICON_PDF) ? 'P' : 'W';
+        const uint8_t *g = fw_font8x8[(unsigned char)ch - 32];
+        for (y = 0; y < 8; y++) {
+            for (x = 0; x < 8; x++) {
+                if (g[y] & (0x80U >> x)) ic[(4 + y) * 16 + (4 + x)] = 0xFFFFFFFFU;
+            }
+        }
+    }
+}
+
+const uint32_t *ap_get_toolbar_icon(int icon_id)
+{
+    init_toolbar_icons();
+    if (icon_id < 0 || icon_id >= AP_ICON_COUNT) icon_id = 0;
+    return s_icons[icon_id];
+}
+
+/* ==================== Box & Page Rendering ==================== */
+
+static void draw_box_clipped(uint32_t *fb, int fw, int fh,
+                             int clip_x0, int clip_y0, int clip_x1, int clip_y1,
+                             const ApBox *b, int ox, int oy, int dpi, int zoom,
+                             int page_num, int is_selected, int text_edit, int caret_pos, int sel_anchor)
+{
+    int bx = ox + (int)(((int64_t)b->x * dpi * zoom) / 72000LL);
+    int by = oy + (int)(((int64_t)b->y * dpi * zoom) / 72000LL);
+    int bw = (int)(((int64_t)b->w * dpi * zoom) / 72000LL);
+    int bh = (int)(((int64_t)b->h * dpi * zoom) / 72000LL);
+    int bpx = b->border_w > 0 ? (int)(((int64_t)b->border_w * dpi * zoom) / 72000LL) : 0;
+    if (b->border_w > 0 && bpx < 1) bpx = 1;
+
+    if (b->type == AP_BOX_LINE) {
+        fb_line(fb, fw, fh, bx, by, bx + bw, by + bh, bpx > 0 ? bpx : 1, ap_color_argb(b->border_col));
+        return;
+    }
+
+    if (bw < 2) bw = 2;
+    if (bh < 2) bh = 2;
+    if (bx + bw < clip_x0 || bx >= clip_x1 || by + bh < clip_y0 || by >= clip_y1) return;
+
+    if (b->type == AP_BOX_OVAL) {
+        fb_oval(fb, fw, fh, bx, by, bw, bh, b->fill_col, bpx, b->border_col);
+        return;
+    }
+
+    /* Fill */
+    if (b->fill_col != AP_COL_NONE) {
+        int fx0 = bx > clip_x0 ? bx : clip_x0;
+        int fy0 = by > clip_y0 ? by : clip_y0;
+        int fx1 = bx + bw < clip_x1 ? bx + bw : clip_x1;
+        int fy1 = by + bh < clip_y1 ? by + bh : clip_y1;
+        if (fx1 > fx0 && fy1 > fy0) {
+            fb_fill_rect(fb, fw, fh, fx0, fy0, fx1 - fx0, fy1 - fy0, ap_color_argb(b->fill_col));
+        }
+    }
+
+    /* Graphic content */
+    if (b->type == AP_BOX_GRAPHIC) {
+        if (b->argb && b->img_w > 0 && b->img_h > 0) {
+            int dx = bx + bpx, dy = by + bpx, dw = bw - 2 * bpx, dh = bh - 2 * bpx;
+            int rx = dx, ry = dy, rw = dw, rh = dh;
+            int px, py;
+            if (b->scale_mode == AP_IMG_FIT && dw > 0 && dh > 0) {
+                double sx = (double)dw / b->img_w;
+                double sy = (double)dh / b->img_h;
+                double sc = sx < sy ? sx : sy;
+                rw = (int)(b->img_w * sc);
+                rh = (int)(b->img_h * sc);
+                rx = dx + (dw - rw) / 2;
+                ry = dy + (dh - rh) / 2;
+            }
+            if (rw > 0 && rh > 0) {
+                for (py = 0; py < rh; py++) {
+                    int ty = ry + py;
+                    if (ty < clip_y0 || ty >= clip_y1 || ty < dy || ty >= dy + dh) continue;
+                    int sy = (py * b->img_h) / rh;
+                    if (sy >= b->img_h) sy = b->img_h - 1;
+                    for (px = 0; px < rw; px++) {
+                        int tx = rx + px;
+                        if (tx < clip_x0 || tx >= clip_x1 || tx < dx || tx >= dx + dw) continue;
+                        int sx = (px * b->img_w) / rw;
+                        if (sx >= b->img_w) sx = b->img_w - 1;
+                        uint32_t c = b->argb[sy * b->img_w + sx];
+                        fb_blend(fb, fw, fh, tx, ty, c, (uint8_t)((c >> 24) & 0xFFU));
+                    }
+                }
+            }
+        } else {
+            /* Empty graphic frame placeholder X */
+            fb_line(fb, fw, fh, bx, by, bx + bw - 1, by + bh - 1, 1, 0xFF9AA4B2U);
+            fb_line(fb, fw, fh, bx + bw - 1, by, bx, by + bh - 1, 1, 0xFF9AA4B2U);
+            if (bw > 70 && bh > 20) {
+                fb_ui_text(fb, fw, fh, bx + 6, by + 6, "Graphic", 0xFF5A6474U);
+            }
+        }
+    }
+
+    /* Text content */
+    if (b->type == AP_BOX_TEXT && b->text) {
+        int pad = (int)(((int64_t)b->pad_dp * dpi * zoom) / 72000LL);
+        int tx0 = bx + pad;
+        int ty0 = by + pad;
+        int tw  = bw - 2 * pad;
+        int th  = bh - 2 * pad;
+        int sz_px = (int)(((int64_t)(b->attr.size_pt > 0 ? b->attr.size_pt : 11) * dpi * zoom) / 7200LL);
+        int lead_dp = b->leading_dp > 0 ? b->leading_dp : (b->attr.size_pt * 12);
+        int lead_px = (int)(((int64_t)lead_dp * dpi * zoom) / 72000LL);
+        uint32_t tcol = ap_color_argb(b->attr.color);
+        int eff_zoom = (zoom * dpi) / 72;
+        if (sz_px < 4) sz_px = 4;
+        if (lead_px < sz_px + 2) lead_px = sz_px + 2;
+        if (eff_zoom < 25) eff_zoom = 25;
+
+        if (tw > 8 && th > 4) {
+            /* Expand %P page number token only when not actively editing */
+            char expbuf[4096];
+            const char *src = b->text;
+            int slen = b->text_len;
+            if (!text_edit && strstr(b->text, "%P")) {
+                int i, elen = 0;
+                for (i = 0; i < b->text_len && elen < (int)sizeof(expbuf) - 16; i++) {
+                    if (b->text[i] == '%' && i + 1 < b->text_len && b->text[i + 1] == 'P') {
+                        elen += snprintf(expbuf + elen, sizeof(expbuf) - (size_t)elen, "%d", page_num);
+                        i++;
+                    } else {
+                        expbuf[elen++] = b->text[i];
+                    }
+                }
+                expbuf[elen] = '\0';
+                src = expbuf;
+                slen = elen;
+            }
+
+            int inner_c0 = tx0 > clip_x0 ? tx0 : clip_x0;
+            int inner_c1 = (tx0 + tw) < clip_x1 ? (tx0 + tw) : clip_x1;
+            int inner_r0 = ty0 > clip_y0 ? ty0 : clip_y0;
+            int inner_r1 = (ty0 + th) < clip_y1 ? (ty0 + th) : clip_y1;
+
+            int pos = 0;
+            int cy = ty0;
+            int caret_drawn = 0;
+
+            while (pos <= slen && cy + sz_px <= ty0 + th + lead_px / 2) {
+                /* Measure one wrapped line */
+                int lstart = pos, lend = pos, last_sp = -1;
+                int lw_px = 0;
+                while (lend < slen && src[lend] != '\n') {
+                    int32_t adv_dp = fw_fonts_measure_char_dp(&b->attr, src[lend]);
+                    int adv_px = (int)(((int64_t)adv_dp * dpi * zoom) / 72000LL);
+                    if (adv_px < 1) adv_px = 1;
+                    if (src[lend] == ' ') last_sp = lend;
+                    if (lw_px + adv_px > tw && lend > lstart) {
+                        if (last_sp > lstart) {
+                            lend = last_sp;
+                        }
+                        break;
+                    }
+                    lw_px += adv_px;
+                    lend++;
+                }
+                /* Recompute exact line width if broken at space */
+                lw_px = 0;
+                {
+                    int k;
+                    for (k = lstart; k < lend; k++) {
+                        int32_t adv_dp = fw_fonts_measure_char_dp(&b->attr, src[k]);
+                        int adv_px = (int)(((int64_t)adv_dp * dpi * zoom) / 72000LL);
+                        if (adv_px < 1) adv_px = 1;
+                        lw_px += adv_px;
+                    }
+                }
+
+                int lx = tx0;
+                if (b->align == AP_ALIGN_CENTER) lx = tx0 + (tw - lw_px) / 2;
+                else if (b->align == AP_ALIGN_RIGHT) lx = tx0 + tw - lw_px;
+                if (lx < tx0) lx = tx0;
+
+                int cur_x = lx;
+                int base_y = cy + (sz_px * 4) / 5;
+                int k;
+                for (k = lstart; k <= lend; k++) {
+                    if (text_edit && is_selected && k == caret_pos && !caret_drawn) {
+                        fb_fill_rect(fb, fw, fh, cur_x, cy, 2, sz_px + 2, 0xFFD01820U);
+                        caret_drawn = 1;
+                    }
+                    if (k == lend) break;
+
+                    /* Selection highlight */
+                    if (text_edit && is_selected && sel_anchor >= 0 && sel_anchor != caret_pos) {
+                        int sa = sel_anchor < caret_pos ? sel_anchor : caret_pos;
+                        int se = sel_anchor > caret_pos ? sel_anchor : caret_pos;
+                        if (k >= sa && k < se) {
+                            int32_t ad = fw_fonts_measure_char_dp(&b->attr, src[k]);
+                            int ap = (int)(((int64_t)ad * dpi * zoom) / 72000LL);
+                            if (ap < 2) ap = 2;
+                            fb_fill_rect(fb, fw, fh, cur_x, cy, ap, sz_px + 2, 0xFFBCD6F8U);
+                        }
+                    }
+
+                    FwGlyphBitmap gb;
+                    if (fw_fonts_render_glyph(&b->attr, src[k], eff_zoom, &gb)) {
+                        if (gb.alpha && gb.width > 0 && gb.height > 0) {
+                            int gx, gy;
+                            for (gy = 0; gy < gb.height; gy++) {
+                                int py = base_y - gb.top + gy;
+                                if (py < inner_r0 || py >= inner_r1) continue;
+                                for (gx = 0; gx < gb.width; gx++) {
+                                    int px = cur_x + gb.left + gx;
+                                    if (px < inner_c0 || px >= inner_c1) continue;
+                                    uint8_t a = gb.alpha[gy * gb.width + gx];
+                                    if (a > 0) fb_blend(fb, fw, fh, px, py, tcol, a);
+                                }
+                            }
+                        }
+                        cur_x += gb.advance_x > 0 ? gb.advance_x : 1;
+                    } else {
+                        int32_t ad = fw_fonts_measure_char_dp(&b->attr, src[k]);
+                        int ap = (int)(((int64_t)ad * dpi * zoom) / 72000LL);
+                        cur_x += ap > 0 ? ap : 4;
+                    }
+                }
+
+                if (b->attr.style_flags & FW_STYLE_UNDERLINE) {
+                    fb_fill_rect(fb, fw, fh, lx, base_y + 2, cur_x - lx, 1, tcol);
+                }
+                if (b->attr.style_flags & FW_STYLE_STRIKE) {
+                    fb_fill_rect(fb, fw, fh, lx, cy + sz_px / 2, cur_x - lx, 1, tcol);
+                }
+
+                cy += lead_px;
+                if (lend >= slen) break;
+                pos = lend;
+                if (src[pos] == '\n' || src[pos] == ' ') pos++;
+            }
+        }
+    }
+
+    /* Border */
+    if (bpx > 0) {
+        fb_stroke_rect(fb, fw, fh, bx, by, bw, bh, bpx, ap_color_argb(b->border_col));
+    }
+
+    /* Link indicator badge */
+    if (b->next_link_id != 0) {
+        fb_fill_rect(fb, fw, fh, bx + bw - 14, by + bh - 12, 14, 12, 0xFF1A5CC0U);
+        fb_ui_text(fb, fw, fh, bx + bw - 12, by + bh - 10, ">", 0xFFFFFFFFU);
+    }
+    if (b->locked && is_selected) {
+        fb_fill_rect(fb, fw, fh, bx + 2, by + 2, 34, 11, 0xFFC02828U);
+        fb_ui_text(fb, fw, fh, bx + 4, by + 4, "LOCK", 0xFFFFFFFFU);
+    }
+
+    /* Selection handles */
+    if (is_selected) {
+        int hx[3] = { bx - 3, bx + bw / 2 - 3, bx + bw - 3 };
+        int hy[3] = { by - 3, by + bh / 2 - 3, by + bh - 3 };
+        int r, c;
+        uint32_t scol = text_edit ? 0xFFCC2228U : 0xFF1A62D8U;
+        fb_stroke_rect(fb, fw, fh, bx - 1, by - 1, bw + 2, bh + 2, 1, scol);
+        for (r = 0; r < 3; r++) {
+            for (c = 0; c < 3; c++) {
+                if (r == 1 && c == 1) continue;
+                fb_fill_rect(fb, fw, fh, hx[c], hy[r], 6, 6, scol);
+                fb_fill_rect(fb, fw, fh, hx[c] + 1, hy[r] + 1, 4, 4, 0xFFFFFFFFU);
+            }
+        }
+    }
+}
+
+int ap_render_page_to_buffer(const ApDocument *doc, int page_idx, int zoom_pct,
+                             uint32_t **out_argb, int *out_w, int *out_h)
+{
+    const ApPage *pg;
+    int dpi = 96;
+    int w, h, i;
+    uint32_t *buf;
+    if (!doc || page_idx < 0 || page_idx >= doc->page_count || !out_argb || !out_w || !out_h) return 0;
+    pg = &doc->pages[page_idx];
+    w = (int)(((int64_t)pg->width_dp * dpi * zoom_pct) / 72000LL);
+    h = (int)(((int64_t)pg->height_dp * dpi * zoom_pct) / 72000LL);
+    if (w < 64) w = 64;
+    if (h < 64) h = 64;
+    if (w > 2400) w = 2400;
+    if (h > 3200) h = 3200;
+    buf = (uint32_t *)malloc((size_t)w * (size_t)h * sizeof(uint32_t));
+    if (!buf) return 0;
+    fb_fill_rect(buf, w, h, 0, 0, w, h, 0xFFFFFFFFU);
+    if (pg->show_template) {
+        const ApPage *tmpl = ((page_idx + 1) & 1) ? &doc->tmpl_odd : &doc->tmpl_even;
+        for (i = 0; i < tmpl->box_count; i++) {
+            draw_box_clipped(buf, w, h, 0, 0, w, h, &tmpl->boxes[i], 0, 0, dpi, zoom_pct, page_idx + 1, 0, 0, 0, -1);
+        }
+    }
+    for (i = 0; i < pg->box_count; i++) {
+        draw_box_clipped(buf, w, h, 0, 0, w, h, &pg->boxes[i], 0, 0, dpi, zoom_pct, page_idx + 1, 0, 0, 0, -1);
+    }
+    *out_argb = buf;
+    *out_w = w;
+    *out_h = h;
+    return 1;
+}
+
+/* ==================== Top Tabbed Toolbars ==================== */
+
+static void add_btn(ApApp *app, int x, int y, int w, int h, int cmd, int active, int is_tab, const char *label)
+{
+    if (app->btn_count >= AP_MAX_UI_BTNS) return;
+    ApUiBtn *b = &app->btns[app->btn_count++];
+    b->x = x; b->y = y; b->w = w; b->h = h;
+    b->cmd = cmd; b->active = active; b->is_tab = is_tab; b->label = label;
+}
+
+static void draw_toolbar_row_file(ApApp *app, int y)
+{
+    int x = 6;
+    struct { const char *lbl; int w; int cmd; int act; } items[] = {
+        { "New",   34, AP_CMD_NEW, 0 },
+        { "Open",  40, AP_CMD_OPEN, 0 },
+        { "Save",  40, AP_CMD_SAVE, 0 },
+        { "PDF",   34, AP_CMD_EXPORT_PDF_PAGE, 0 },
+        { "DOCX",  42, AP_CMD_SAVE_DOCX, 0 },
+        { "Cut",   32, AP_CMD_CUT, 0 },
+        { "Copy",  38, AP_CMD_COPY, 0 },
+        { "Paste", 44, AP_CMD_PASTE, 0 },
+        { "Undo",  38, AP_CMD_UNDO, 0 },
+        { "Z-",    24, AP_CMD_ZOOM_OUT, 0 },
+        { "100%",  38, AP_CMD_VIEW_100, app->zoom_pct == 100 && app->fit_mode == 0 },
+        { "Z+",    24, AP_CMD_ZOOM_IN, 0 },
+        { "FW",    26, AP_CMD_VIEW_FIT_WIDTH, app->fit_mode == 1 },
+        { "FP",    26, AP_CMD_VIEW_FIT_PAGE, app->fit_mode == 2 },
+        { "Grid",  38, AP_CMD_TOGGLE_GRID, app->prefs.show_grid },
+        { "Snap",  38, AP_CMD_TOGGLE_SNAP, app->prefs.snap_grid },
+        { "Rul",   30, AP_CMD_TOGGLE_RULERS, app->prefs.show_rulers }
+    };
+    size_t i;
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y, app->fb_w, 28, 0xFFC8CED8U);
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y + 27, app->fb_w, 1, 0xFF6A7280U);
+    for (i = 0; i < sizeof(items) / sizeof(items[0]); i++) {
+        if (x + items[i].w > app->fb_w - 4) break;
+        add_btn(app, x, y + 3, items[i].w, 22, items[i].cmd, items[i].act, 0, items[i].lbl);
+        x += items[i].w + 3;
+    }
+}
+
+static void draw_toolbar_row_tools(ApApp *app, int y)
+{
+    int x = 6;
+    ApBox *sel = ap_doc_selected_box(&app->doc);
+    struct { const char *lbl; int w; int cmd; int act; } items[] = {
+        { "Ptr",   32, AP_CMD_TOOL_POINTER,  app->active_tool == AP_TOOL_POINTER },
+        { "Text",  38, AP_CMD_TOOL_TEXT,     app->active_tool == AP_TOOL_TEXT },
+        { "TBox",  38, AP_CMD_TOOL_BOX_TEXT, app->active_tool == AP_TOOL_BOX_TEXT },
+        { "GBox",  38, AP_CMD_TOOL_BOX_GFX,  app->active_tool == AP_TOOL_BOX_GFX },
+        { "Line",  36, AP_CMD_TOOL_LINE,     app->active_tool == AP_TOOL_LINE },
+        { "Rect",  36, AP_CMD_TOOL_RECT,     app->active_tool == AP_TOOL_RECT },
+        { "Oval",  36, AP_CMD_TOOL_OVAL,     app->active_tool == AP_TOOL_OVAL },
+        { "Hand",  38, AP_CMD_TOOL_HAND,     app->active_tool == AP_TOOL_HAND },
+        { "Mop",   32, AP_CMD_TOOL_MOP,      app->active_tool == AP_TOOL_MOP },
+        { "Link",  36, AP_CMD_TOOL_LINK,     app->active_tool == AP_TOOL_LINK },
+        { "Front", 42, AP_CMD_BOX_TO_FRONT,  0 },
+        { "Back",  38, AP_CMD_BOX_TO_BACK,   0 },
+        { "Clone", 42, AP_CMD_BOX_CLONE,     0 },
+        { "Lock",  38, AP_CMD_BOX_LOCK,      sel ? sel->locked : 0 },
+        { "Wrap",  38, AP_CMD_BOX_WRAP,      sel ? sel->wrap_around : 0 },
+        { "Del",   32, AP_CMD_BOX_DELETE,    0 }
+    };
+    size_t i;
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y, app->fb_w, 28, 0xFFC8CED8U);
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y + 27, app->fb_w, 1, 0xFF6A7280U);
+    for (i = 0; i < sizeof(items) / sizeof(items[0]); i++) {
+        if (x + items[i].w > app->fb_w - 4) break;
+        add_btn(app, x, y + 3, items[i].w, 22, items[i].cmd, items[i].act, 0, items[i].lbl);
+        x += items[i].w + 3;
+    }
+}
+
+static void draw_toolbar_row_type(ApApp *app, int y)
+{
+    int x = 6;
+    ApBox *sel = ap_doc_selected_box(&app->doc);
+    uint8_t sf = sel ? sel->attr.style_flags : 0;
+    uint8_t al = sel ? sel->align : AP_ALIGN_LEFT;
+    struct { const char *lbl; int w; int cmd; int act; } items[] = {
+        { "Fonts",  46, AP_CMD_FONT_PICKER,    0 },
+        { "WBFont", 50, AP_CMD_FONT_WORKBENCH, 0 },
+        { "TTF+",   38, AP_CMD_FONT_OPEN,      0 },
+        { "Sz-",    30, AP_CMD_SIZE_DEC,       0 },
+        { "Sz+",    30, AP_CMD_SIZE_INC,       0 },
+        { "P",      20, AP_CMD_STYLE_PLAIN,    sf == 0 },
+        { "B",      20, AP_CMD_STYLE_BOLD,     (sf & FW_STYLE_BOLD) != 0 },
+        { "I",      20, AP_CMD_STYLE_ITALIC,   (sf & FW_STYLE_ITALIC) != 0 },
+        { "U",      20, AP_CMD_STYLE_UNDER,    (sf & FW_STYLE_UNDERLINE) != 0 },
+        { "L",      20, AP_CMD_ALIGN_LEFT,     al == AP_ALIGN_LEFT },
+        { "C",      20, AP_CMD_ALIGN_CENTER,   al == AP_ALIGN_CENTER },
+        { "R",      20, AP_CMD_ALIGN_RIGHT,    al == AP_ALIGN_RIGHT },
+        { "J",      20, AP_CMD_ALIGN_JUSTIFY,  al == AP_ALIGN_JUSTIFY },
+        { "Ld-",    30, AP_CMD_LEAD_DEC,       0 },
+        { "Ld+",    30, AP_CMD_LEAD_INC,       0 },
+        { "Col",    32, AP_CMD_COLOR_CYCLE,    0 },
+        { "Head",   38, AP_CMD_TAG_HEADLINE,   sel && sel->style_tag == 1 },
+        { "Body",   38, AP_CMD_TAG_BODY,       sel && sel->style_tag == 0 },
+        { "Quote",  44, AP_CMD_TAG_QUOTE,      sel && sel->style_tag == 4 },
+        { "Fill",   36, AP_CMD_BOX_FILL_CYCLE, 0 },
+        { "Brd",    32, AP_CMD_BOX_BORDER_CYCLE, 0 }
+    };
+    size_t i;
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y, app->fb_w, 28, 0xFFC8CED8U);
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y + 27, app->fb_w, 1, 0xFF6A7280U);
+    for (i = 0; i < sizeof(items) / sizeof(items[0]); i++) {
+        if (x + items[i].w > app->fb_w - 4) break;
+        add_btn(app, x, y + 3, items[i].w, 22, items[i].cmd, items[i].act, 0, items[i].lbl);
+        x += items[i].w + 3;
+    }
+}
+
+static void draw_toolbar_row_insert(ApApp *app, int y)
+{
+    int x = 6;
+    struct { const char *lbl; int w; int cmd; int act; } items[] = {
+        { "+Text",   44, AP_CMD_BOX_NEW_TEXT,     0 },
+        { "+Gfx",    40, AP_CMD_BOX_NEW_GFX,      0 },
+        { "ImpDT",   46, AP_CMD_IMPORT_ANY,       0 },
+        { "ImpGfx",  50, AP_CMD_IMPORT_GFX,       0 },
+        { "ImpTxt",  50, AP_CMD_IMPORT_TEXT,      0 },
+        { "PDFDoc",  50, AP_CMD_EXPORT_PDF_DOC,   0 },
+        { "PDFPg",   46, AP_CMD_EXPORT_PDF_PAGE,  0 },
+        { "PDFSel",  50, AP_CMD_EXPORT_PDF_SEL,   0 },
+        { "Word",    40, AP_CMD_SAVE_DOCX,        0 },
+        { "RTF",     34, AP_CMD_SAVE_RTF,         0 },
+        { "ExpDT",   46, AP_CMD_EXPORT_DT_IMG,    0 },
+        { "+Page",   44, AP_CMD_PAGE_ADD,         0 },
+        { "Setup",   44, AP_CMD_PAGE_SETUP,       0 },
+        { "Alter",   44, AP_CMD_BOX_ALTER,        0 }
+    };
+    size_t i;
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y, app->fb_w, 28, 0xFFC8CED8U);
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, y + 27, app->fb_w, 1, 0xFF6A7280U);
+    for (i = 0; i < sizeof(items) / sizeof(items[0]); i++) {
+        if (x + items[i].w > app->fb_w - 4) break;
+        add_btn(app, x, y + 3, items[i].w, 22, items[i].cmd, items[i].act, 0, items[i].lbl);
+        x += items[i].w + 3;
+    }
+}
+
+static void render_toolbars(ApApp *app)
+{
+    int y = 0, i;
+    app->btn_count = 0;
+
+    if (app->prefs.tabbed_toolbars) {
+        /* Top tab strip (22 px) */
+        static const char *const tab_lbls[AP_TAB_COUNT] = {
+            "File & View", "Tools", "Typography", "Insert & Export"
+        };
+        static const int tab_cmds[AP_TAB_COUNT] = {
+            AP_CMD_TB_TAB_FILE, AP_CMD_TB_TAB_TOOLS, AP_CMD_TB_TAB_TYPE, AP_CMD_TB_TAB_INSERT
+        };
+        int tx = 6;
+        fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, 0, app->fb_w, 22, 0xFFA4AEBEU);
+        fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, 21, app->fb_w, 1, 0xFF5A6270U);
+        for (i = 0; i < AP_TAB_COUNT; i++) {
+            int tw = (int)strlen(tab_lbls[i]) * 7 + 18;
+            add_btn(app, tx, 2, tw, 20, tab_cmds[i], app->prefs.active_tab == i, 1, tab_lbls[i]);
+            tx += tw + 3;
+        }
+        if (app->fb_w > tx + 64) {
+            add_btn(app, app->fb_w - 58, 2, 52, 18, AP_CMD_TB_TABBED, 0, 0, "Stack");
+        }
+        y = 22;
+        if (app->prefs.active_tab == AP_TAB_FILE) draw_toolbar_row_file(app, y);
+        else if (app->prefs.active_tab == AP_TAB_TOOLS) draw_toolbar_row_tools(app, y);
+        else if (app->prefs.active_tab == AP_TAB_TYPE) draw_toolbar_row_type(app, y);
+        else draw_toolbar_row_insert(app, y);
+        y += 28;
+    } else {
+        if (app->prefs.show_tb_file)   { draw_toolbar_row_file(app, y);   y += 28; }
+        if (app->prefs.show_tb_tools)  { draw_toolbar_row_tools(app, y);  y += 28; }
+        if (app->prefs.show_tb_type)   { draw_toolbar_row_type(app, y);   y += 28; }
+        if (app->prefs.show_tb_insert) { draw_toolbar_row_insert(app, y); y += 28; }
+    }
+    app->toolbar_h = y;
+
+    /* Draw all toolbar buttons & tabs */
+    for (i = 0; i < app->btn_count; i++) {
+        const ApUiBtn *b = &app->btns[i];
+        uint32_t fill;
+        uint32_t fg = 0xFF141820U;
+        if (b->is_tab) {
+            fill = b->active ? 0xFFC8CED8U : 0xFF8C96A8U;
+            fb_fill_rect(app->fb, app->fb_w, app->fb_h, b->x, b->y, b->w, b->h, fill);
+            fb_fill_rect(app->fb, app->fb_w, app->fb_h, b->x, b->y, b->w, 1, 0xFFFFFFFFU);
+            fb_fill_rect(app->fb, app->fb_w, app->fb_h, b->x, b->y, 1, b->h, 0xFFFFFFFFU);
+            fb_fill_rect(app->fb, app->fb_w, app->fb_h, b->x + b->w - 1, b->y, 1, b->h, 0xFF4C5460U);
+            if (b->active) {
+                fb_fill_rect(app->fb, app->fb_w, app->fb_h, b->x + 1, b->y + 1, b->w - 2, 2, 0xFF1A5CC0U);
+            } else {
+                fg = 0xFF1E2430U;
+            }
+        } else {
+            fill = b->active ? 0xFF6B9BE0U : 0xFFDCE2EAU;
+            if (b->active) fg = 0xFFFFFFFFU;
+            fb_bevel_rect(app->fb, app->fb_w, app->fb_h, b->x, b->y, b->w, b->h, fill, b->active);
+        }
+        {
+            int lw = (int)strlen(b->label) * 7;
+            int tx = b->x + (b->w - lw) / 2;
+            int ty = b->y + (b->h - 8) / 2;
+            fb_ui_text(app->fb, app->fb_w, app->fb_h, tx, ty, b->label, fg);
+        }
+    }
+}
+
+/* ==================== Rulers & Status Bar ==================== */
+
+static void render_rulers(ApApp *app, int ox, int oy)
+{
+    int top = app->toolbar_h;
+    int step_px, i;
+    if (!app->prefs.show_rulers) {
+        app->ruler_h = 0;
+        app->ruler_w = 0;
+        return;
+    }
+    app->ruler_h = 18;
+    app->ruler_w = 22;
+
+    /* Corner box */
+    fb_bevel_rect(app->fb, app->fb_w, app->fb_h, 0, top, app->ruler_w, app->ruler_h, 0xFFB8C0CCU, 0);
+    fb_ui_text(app->fb, app->fb_w, app->fb_h, 4, top + 5, "in", 0xFF1A202CU);
+
+    /* Horizontal ruler */
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, app->ruler_w, top, app->fb_w - app->ruler_w, app->ruler_h, 0xFFE6EAF0U);
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, app->ruler_w, top + app->ruler_h - 1, app->fb_w - app->ruler_w, 1, 0xFF6A7280U);
+    step_px = ap_dp_to_px(app, 720); /* 1 inch */
+    if (step_px < 24) step_px = 24;
+    for (i = 0; i <= 14; i++) {
+        int rx = ox + (i * step_px);
+        char nb[8];
+        if (rx >= app->ruler_w && rx < app->fb_w) {
+            fb_fill_rect(app->fb, app->fb_w, app->fb_h, rx, top + 2, 1, 14, 0xFF283040U);
+            snprintf(nb, sizeof(nb), "%d", i);
+            fb_ui_text(app->fb, app->fb_w, app->fb_h, rx + 2, top + 3, nb, 0xFF283040U);
+        }
+        int half = rx + step_px / 2;
+        if (half >= app->ruler_w && half < app->fb_w) {
+            fb_fill_rect(app->fb, app->fb_w, app->fb_h, half, top + 10, 1, 6, 0xFF5A6474U);
+        }
+    }
+    if (app->mouse_x >= app->ruler_w && app->mouse_x < app->fb_w) {
+        fb_fill_rect(app->fb, app->fb_w, app->fb_h, app->mouse_x, top, 1, app->ruler_h, 0xFFD01820U);
+    }
+
+    /* Vertical ruler */
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, top + app->ruler_h, app->ruler_w,
+                 app->fb_h - top - app->ruler_h - app->status_h, 0xFFE6EAF0U);
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, app->ruler_w - 1, top + app->ruler_h, 1,
+                 app->fb_h - top - app->ruler_h - app->status_h, 0xFF6A7280U);
+    for (i = 0; i <= 16; i++) {
+        int ry = oy + (i * step_px);
+        char nb[8];
+        if (ry >= top + app->ruler_h && ry < app->fb_h - app->status_h) {
+            fb_fill_rect(app->fb, app->fb_w, app->fb_h, 2, ry, 18, 1, 0xFF283040U);
+            snprintf(nb, sizeof(nb), "%d", i);
+            fb_ui_text(app->fb, app->fb_w, app->fb_h, 3, ry + 2, nb, 0xFF283040U);
+        }
+    }
+    if (app->mouse_y >= top + app->ruler_h && app->mouse_y < app->fb_h - app->status_h) {
+        fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, app->mouse_y, app->ruler_w, 1, 0xFFD01820U);
+    }
+}
+
+static void render_status_bar(ApApp *app)
+{
+    int sy = app->fb_h - app->status_h;
+    int x = 6;
+    char pbuf[384];
+    const ApBox *sel = ap_doc_selected_box(&app->doc);
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, sy, app->fb_w, app->status_h, 0xFFB8C0CCU);
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, sy, app->fb_w, 1, 0xFF5A6270U);
+
+    /* Professional Page 2.0 Page Number Navigator buttons */
+    add_btn(app, x, sy + 3, 22, 18, AP_CMD_PAGE_FIRST, 0, 0, "|<"); x += 24;
+    add_btn(app, x, sy + 3, 18, 18, AP_CMD_PAGE_PREV,  0, 0, "<");  x += 20;
+    if (app->doc.edit_template == 1) snprintf(pbuf, sizeof(pbuf), "Tmpl:Odd");
+    else if (app->doc.edit_template == 2) snprintf(pbuf, sizeof(pbuf), "Tmpl:Even");
+    else snprintf(pbuf, sizeof(pbuf), "Pg %d/%d", app->doc.cur_page + 1, app->doc.page_count);
+    fb_bevel_rect(app->fb, app->fb_w, app->fb_h, x, sy + 3, 66, 18, 0xFFFFFFFFU, 1);
+    fb_ui_text(app->fb, app->fb_w, app->fb_h, x + 5, sy + 8, pbuf, 0xFF141820U);
+    x += 68;
+    add_btn(app, x, sy + 3, 18, 18, AP_CMD_PAGE_NEXT,  0, 0, ">");  x += 20;
+    add_btn(app, x, sy + 3, 22, 18, AP_CMD_PAGE_LAST,  0, 0, ">|"); x += 28;
+
+    /* Draw the status bar nav buttons we just appended */
+    {
+        int i;
+        for (i = app->btn_count - 4; i < app->btn_count; i++) {
+            if (i < 0) continue;
+            const ApUiBtn *b = &app->btns[i];
+            fb_bevel_rect(app->fb, app->fb_w, app->fb_h, b->x, b->y, b->w, b->h, 0xFFDCE2EAU, 0);
+            int lw = (int)strlen(b->label) * 7;
+            fb_ui_text(app->fb, app->fb_w, app->fb_h, b->x + (b->w - lw) / 2, b->y + 5, b->label, 0xFF141820U);
+        }
+    }
+
+    if (sel) {
+        snprintf(pbuf, sizeof(pbuf), "Box#%u %s %.1f\"x%.1f\" | %s %dpt | %d%% | U%d | %s",
+                 (unsigned)sel->id,
+                 sel->type == AP_BOX_TEXT ? "Text" : sel->type == AP_BOX_GRAPHIC ? "Gfx" :
+                 sel->type == AP_BOX_OVAL ? "Oval" : sel->type == AP_BOX_LINE ? "Line" : "Rect",
+                 sel->w / 720.0, sel->h / 720.0,
+                 fw_fonts_name(sel->attr.font_id), sel->attr.size_pt,
+                 app->zoom_pct, app->prefs.clip_unit, app->status_msg);
+    } else {
+        snprintf(pbuf, sizeof(pbuf), "Zoom %d%% | Clip U%d | Fonts:%d | %s",
+                 app->zoom_pct, app->prefs.clip_unit, fw_fonts_count(), app->status_msg);
+    }
+    fb_ui_text(app->fb, app->fb_w, app->fb_h, x, sy + 8, pbuf, 0xFF141820U);
+}
+
+/* ==================== Modal Dialogs ==================== */
+
+static void render_dialog(ApApp *app)
+{
+    int dw = 420, dh = 240, dx, dy;
+    const char *title = "AiPage 2.0";
+    char line[320];
+
+    if (app->dlg_kind == AP_DLG_NONE) return;
+    if (app->dlg_kind == AP_DLG_FONT_PICKER) { dw = 460; dh = 310; title = "Font Picker (TTF / OTF / Intellifont / Workbench)"; }
+    else if (app->dlg_kind == AP_DLG_ABOUT)  { dw = 440; dh = 230; title = "About AiPage 2.0"; }
+    else if (app->dlg_kind == AP_DLG_HELP)   { dw = 480; dh = 290; title = "AiPage 2.0 Quick Reference"; }
+    else if (app->dlg_kind == AP_DLG_INFO)   { dw = 420; dh = 220; title = "Document Information"; }
+    else if (app->dlg_kind == AP_DLG_PAGE_SETUP) { dw = 420; dh = 220; title = "Page Setup (Cols / Margins)"; }
+    else if (app->dlg_kind == AP_DLG_BOX_ALTER)  { dw = 420; dh = 220; title = "Alter Active Box"; }
+    else if (app->dlg_kind == AP_DLG_GOTO)   { dw = 340; dh = 130; title = "Go To Page"; }
+    else if (app->dlg_kind == AP_DLG_FIND)   { dw = 400; dh = 140; title = "Find Text in Document"; }
+    else { dw = 440; dh = 140; title = "Enter File Path"; }
+
+    dx = (app->fb_w - dw) / 2;
+    dy = (app->fb_h - dh) / 2;
+    if (dx < 8) dx = 8;
+    if (dy < 8) dy = 8;
+
+    /* Shadow + Window frame */
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, dx + 6, dy + 6, dw, dh, 0xFF3A404AU);
+    fb_bevel_rect(app->fb, app->fb_w, app->fb_h, dx, dy, dw, dh, 0xFFD4DAE4U, 0);
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, dx + 2, dy + 2, dw - 4, 22, 0xFF1A4684U);
+    fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 10, dy + 9, title, 0xFFFFFFFFU);
+
+    if (app->dlg_kind == AP_DLG_FONT_PICKER) {
+        int i, cnt = fw_fonts_count(), max_vis = 12;
+        int start = app->dlg_scroll;
+        if (start < 0) start = 0;
+        for (i = 0; i < max_vis && start + i < cnt; i++) {
+            FwFontInfo fi;
+            int idx = start + i;
+            int ry = dy + 32 + i * 19;
+            int is_sel = (idx == app->dlg_sel_idx);
+            fb_fill_rect(app->fb, app->fb_w, app->fb_h, dx + 12, ry, dw - 24, 18,
+                         is_sel ? 0xFF1A5CC0U : 0xFFFFFFFFU);
+            if (fw_fonts_get_info(idx, &fi)) {
+                snprintf(line, sizeof(line), "[%s] %-30s (%d glyphs)",
+                         fw_fonts_kind_tag(fi.kind), fi.name, fi.num_glyphs);
+                fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, ry + 5, line,
+                           is_sel ? 0xFFFFFFFFU : 0xFF141820U);
+            }
+        }
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 14, dy + dh - 26,
+                   "Up/Down: Select | Enter: Apply | W: WB Font | Esc: Close", 0xFF283040U);
+    } else if (app->dlg_kind == AP_DLG_ABOUT) {
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 40, "AiPage 2.0 - Amiga 68060 Desktop Publishing", 0xFF1A3A6CU);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 60, "Inspired by Gold Disk Professional Page 2.0", 0xFF141820U);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 84, "- Tabbed top toolbars & toolbar.library v47 menus", 0xFF283040U);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 102, "- TrueType, OpenType, Intellifont & Workbench fonts", 0xFF283040U);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 120, "- Amiga IFF Clipboard & DataTypes import/export", 0xFF283040U);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 138, "- Native IFF AIPG, PDF 1.4, Word .docx & RTF", 0xFF283040U);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 170, "Built with m68k-amigaos-gcc (-m68060 -m68881)", 0xFF4A5464U);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + dh - 26, "Press Enter or Esc to close", 0xFF1A4684U);
+    } else if (app->dlg_kind == AP_DLG_HELP) {
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + 38, "Tools: Ptr=Move/Resize, Text=Edit Block, TBox/GBox=Draw", 0xFF141820U);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + 58, "Double-click any Text Box to type directly on the page.", 0xFF141820U);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + 78, "Link Tool: Click source Text Box, then target Text Box.", 0xFF141820U);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + 98, "Tabs: Switch File&View / Tools / Typography / Insert.", 0xFF141820U);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + 118, "Export: PDF (Doc/Page/Selection), Word .docx, RTF, DT.", 0xFF141820U);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + 138, "Fonts: Load .ttf/.otf/.type/.otag or Amiga WB .font.", 0xFF141820U);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + dh - 26, "Press Enter or Esc to close", 0xFF1A4684U);
+    } else if (app->dlg_kind == AP_DLG_INFO) {
+        int p, total_boxes = 0, text_boxes = 0, gfx_boxes = 0;
+        for (p = 0; p < app->doc.page_count; p++) {
+            int j;
+            total_boxes += app->doc.pages[p].box_count;
+            for (j = 0; j < app->doc.pages[p].box_count; j++) {
+                if (app->doc.pages[p].boxes[j].type == AP_BOX_TEXT) text_boxes++;
+                else if (app->doc.pages[p].boxes[j].type == AP_BOX_GRAPHIC) gfx_boxes++;
+            }
+        }
+        snprintf(line, sizeof(line), "File: %s", app->doc.filename);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 42, line, 0xFF141820U);
+        snprintf(line, sizeof(line), "Pages: %d (Active: %d) | Columns: %d",
+                 app->doc.page_count, app->doc.cur_page + 1, ap_doc_active_page_c(&app->doc)->columns);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 64, line, 0xFF141820U);
+        snprintf(line, sizeof(line), "Boxes: %d total (%d Text, %d Graphic)", total_boxes, text_boxes, gfx_boxes);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 86, line, 0xFF141820U);
+        snprintf(line, sizeof(line), "Loaded Fonts: %d (Bitmap / WB / TTF / OTF / IF)", fw_fonts_count());
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 108, line, 0xFF141820U);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + dh - 26, "Press Enter or Esc to close", 0xFF1A4684U);
+    } else if (app->dlg_kind == AP_DLG_PAGE_SETUP) {
+        const ApPage *pg = ap_doc_active_page_c(&app->doc);
+        snprintf(line, sizeof(line), "Page Size: %.2f\" x %.2f\" (Letter/A4: press L/A)",
+                 pg->width_dp / 720.0, pg->height_dp / 720.0);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 44, line, 0xFF141820U);
+        snprintf(line, sizeof(line), "Columns: %d (press 1..6) | Gutter: %.2f\"", pg->columns, pg->gutter_dp / 720.0);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 72, line, 0xFF141820U);
+        snprintf(line, sizeof(line), "Margins: L=%.2f\" R=%.2f\" T=%.2f\" B=%.2f\"",
+                 pg->margin_l / 720.0, pg->margin_r / 720.0, pg->margin_t / 720.0, pg->margin_b / 720.0);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 100, line, 0xFF141820U);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + dh - 26, "1-6: Cols | L: Letter | A: A4 | Enter/Esc: Done", 0xFF1A4684U);
+    } else if (app->dlg_kind == AP_DLG_BOX_ALTER) {
+        const ApBox *b = ap_doc_selected_box(&app->doc);
+        if (b) {
+            snprintf(line, sizeof(line), "Box #%u | X=%.2f\" Y=%.2f\" W=%.2f\" H=%.2f\"",
+                     (unsigned)b->id, b->x / 720.0, b->y / 720.0, b->w / 720.0, b->h / 720.0);
+            fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 44, line, 0xFF141820U);
+            snprintf(line, sizeof(line), "Border: %.1fpt (%s) | Fill: %s",
+                     b->border_w / 10.0, ap_color_name(b->border_col), ap_color_name(b->fill_col));
+            fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 72, line, 0xFF141820U);
+            snprintf(line, sizeof(line), "Locked: %s | Text Wrap: %s",
+                     b->locked ? "Yes" : "No", b->wrap_around ? "Yes" : "No");
+            fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + 100, line, 0xFF141820U);
+        }
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 18, dy + dh - 26, "B: Border | F: Fill | L: Lock | W: Wrap | Enter: OK", 0xFF1A4684U);
+    } else {
+        /* Text input prompt */
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + 40, "Value / Path:", 0xFF141820U);
+        fb_bevel_rect(app->fb, app->fb_w, app->fb_h, dx + 16, dy + 58, dw - 32, 24, 0xFFFFFFFFU, 1);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 22, dy + 66, app->dlg_input, 0xFF141820U);
+        fb_ui_text(app->fb, app->fb_w, app->fb_h, dx + 16, dy + dh - 26, "Enter: Confirm | Esc: Cancel", 0xFF1A4684U);
+    }
+}
+
+/* ==================== Full Workspace Renderer ==================== */
+
+void ap_render_app(ApApp *app)
+{
+    const ApPage *pg;
+    int ox, oy, pw, ph, i;
+    int view_x, view_y, view_x1, view_y1;
+
+    if (!app || app->win_w < 160 || app->win_h < 120) return;
+    if (!app->fb || app->fb_w != app->win_w || app->fb_h != app->win_h) {
+        free(app->fb);
+        app->fb = (uint32_t *)malloc((size_t)app->win_w * (size_t)app->win_h * sizeof(uint32_t));
+        app->fb_w = app->win_w;
+        app->fb_h = app->win_h;
+        if (!app->fb) return;
+    }
+
+    app->status_h = 24;
+    if (app->fit_mode != 0) ap_compute_fit_zoom(app);
+
+    /* Clear pasteboard */
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h, 0, 0, app->fb_w, app->fb_h, 0xFF6E7888U);
+
+    /* Top tabbed toolbars */
+    render_toolbars(app);
+    app->ruler_h = app->prefs.show_rulers ? 18 : 0;
+    app->ruler_w = app->prefs.show_rulers ? 22 : 0;
+
+    pg = ap_doc_active_page_c(&app->doc);
+    ap_page_origin_px(app, &ox, &oy);
+    pw = pg ? ap_dp_to_px(app, pg->width_dp) : 600;
+    ph = pg ? ap_dp_to_px(app, pg->height_dp) : 800;
+
+    view_x  = app->ruler_w;
+    view_y  = app->toolbar_h + app->ruler_h;
+    view_x1 = app->fb_w;
+    view_y1 = app->fb_h - app->status_h;
+
+    /* Paper drop shadow + white sheet */
+    fb_fill_rect(app->fb, app->fb_w, app->fb_h,
+                 (ox + 6 > view_x ? ox + 6 : view_x), (oy + 6 > view_y ? oy + 6 : view_y),
+                 pw, ph, 0xFF444C58U);
+    {
+        int sx0 = ox > view_x ? ox : view_x;
+        int sy0 = oy > view_y ? oy : view_y;
+        int sx1 = ox + pw < view_x1 ? ox + pw : view_x1;
+        int sy1 = oy + ph < view_y1 ? oy + ph : view_y1;
+        if (sx1 > sx0 && sy1 > sy0) {
+            fb_fill_rect(app->fb, app->fb_w, app->fb_h, sx0, sy0, sx1 - sx0, sy1 - sy0,
+                         app->doc.edit_template ? 0xFFFAF6E8U : 0xFFFFFFFFU);
+        }
+        fb_stroke_rect(app->fb, app->fb_w, app->fb_h, ox, oy, pw, ph, 1, 0xFF28303CU);
+    }
+
+    /* Non-printing grid & column guides */
+    if (pg && app->prefs.show_grid && app->prefs.grid_dp > 0) {
+        int gx, gy;
+        for (gy = pg->margin_t; gy <= pg->height_dp - pg->margin_b; gy += app->prefs.grid_dp) {
+            int py = oy + ap_dp_to_px(app, gy);
+            if (py < view_y || py >= view_y1) continue;
+            for (gx = pg->margin_l; gx <= pg->width_dp - pg->margin_r; gx += app->prefs.grid_dp) {
+                int px = ox + ap_dp_to_px(app, gx);
+                if (px >= view_x && px < view_x1) fb_put(app->fb, app->fb_w, app->fb_h, px, py, 0xFFC8D2E0U);
+            }
+        }
+    }
+    if (pg && app->prefs.show_guides) {
+        int ml = ox + ap_dp_to_px(app, pg->margin_l);
+        int mr = ox + ap_dp_to_px(app, pg->width_dp - pg->margin_r);
+        int mt = oy + ap_dp_to_px(app, pg->margin_t);
+        int mb = oy + ap_dp_to_px(app, pg->height_dp - pg->margin_b);
+        fb_dashed_hline(app->fb, app->fb_w, app->fb_h, ml > view_x ? ml : view_x, mr < view_x1 ? mr : view_x1, mt, 0xFF88A8D8U);
+        fb_dashed_hline(app->fb, app->fb_w, app->fb_h, ml > view_x ? ml : view_x, mr < view_x1 ? mr : view_x1, mb, 0xFF88A8D8U);
+        fb_dashed_vline(app->fb, app->fb_w, app->fb_h, ml, mt > view_y ? mt : view_y, mb < view_y1 ? mb : view_y1, 0xFF88A8D8U);
+        fb_dashed_vline(app->fb, app->fb_w, app->fb_h, mr, mt > view_y ? mt : view_y, mb < view_y1 ? mb : view_y1, 0xFF88A8D8U);
+        if (pg->columns > 1) {
+            int32_t content_w = pg->width_dp - pg->margin_l - pg->margin_r;
+            int32_t col_w = (content_w - (pg->columns - 1) * pg->gutter_dp) / pg->columns;
+            for (i = 0; i < pg->columns - 1; i++) {
+                int32_t g0 = pg->margin_l + (i + 1) * col_w + i * pg->gutter_dp;
+                int32_t g1 = g0 + pg->gutter_dp;
+                int x0 = ox + ap_dp_to_px(app, g0);
+                int x1 = ox + ap_dp_to_px(app, g1);
+                if (x0 >= view_x && x0 < view_x1)
+                    fb_dashed_vline(app->fb, app->fb_w, app->fb_h, x0, mt > view_y ? mt : view_y, mb < view_y1 ? mb : view_y1, 0xFFA4C8E8U);
+                if (x1 >= view_x && x1 < view_x1)
+                    fb_dashed_vline(app->fb, app->fb_w, app->fb_h, x1, mt > view_y ? mt : view_y, mb < view_y1 ? mb : view_y1, 0xFFA4C8E8U);
+            }
+        }
+    }
+
+    /* Template overlay when viewing body page */
+    if (pg && app->doc.edit_template == 0 && pg->show_template) {
+        const ApPage *tmpl = ((app->doc.cur_page + 1) & 1) ? &app->doc.tmpl_odd : &app->doc.tmpl_even;
+        for (i = 0; i < tmpl->box_count; i++) {
+            draw_box_clipped(app->fb, app->fb_w, app->fb_h, view_x, view_y, view_x1, view_y1,
+                             &tmpl->boxes[i], ox, oy, app->prefs.dpi, app->zoom_pct,
+                             app->doc.cur_page + 1, 0, 0, 0, -1);
+        }
+    }
+
+    /* Active page boxes */
+    if (pg) {
+        for (i = 0; i < pg->box_count; i++) {
+            const ApBox *b = &pg->boxes[i];
+            int is_sel = (b->id == app->doc.sel_box_id);
+            draw_box_clipped(app->fb, app->fb_w, app->fb_h, view_x, view_y, view_x1, view_y1,
+                             b, ox, oy, app->prefs.dpi, app->zoom_pct,
+                             app->doc.cur_page + 1, is_sel,
+                             is_sel && app->doc.text_edit_active,
+                             app->doc.caret_pos, app->doc.sel_anchor);
+        }
+    }
+
+    /* Live rubber-band box creation preview */
+    if (app->drag.active && app->drag.mode == 3) {
+        int rx = ox + ap_dp_to_px(app, app->drag.cur_x);
+        int ry = oy + ap_dp_to_px(app, app->drag.cur_y);
+        int rw = ap_dp_to_px(app, app->drag.cur_w);
+        int rh = ap_dp_to_px(app, app->drag.cur_h);
+        if (rw < 0) { rx += rw; rw = -rw; }
+        if (rh < 0) { ry += rh; rh = -rh; }
+        fb_stroke_rect(app->fb, app->fb_w, app->fb_h, rx, ry, rw > 2 ? rw : 2, rh > 2 ? rh : 2, 1, 0xFF1A62D8U);
+    }
+
+    render_rulers(app, ox, oy);
+    render_status_bar(app);
+    render_dialog(app);
+    app->dirty_render = 0;
+}

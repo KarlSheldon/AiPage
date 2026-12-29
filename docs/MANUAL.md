@@ -1,0 +1,54 @@
+# AiPage 2.0 User Manual (Amiga 68060 Desktop Publishing)
+
+## 1. Overview
+
+**AiPage 2.0** is a native Motorola **68060** Desktop Publishing (DTP) application for AmigaOS 3.1+, inspired by **Gold Disk Professional Page 2.0** and enhanced with modern tabbed top toolbars, unified outline & Workbench typography, Amiga IFF Clipboard, DataTypes import/export, PDF 1.4 export (document, sheet, or selection), and Microsoft Word (`.docx`) / RTF saving.
+
+## 2. Requirements & Installation
+
+- **CPU**: Motorola 68060 (with 68881/68882-compatible FPU)
+- **OS**: AmigaOS 3.1 / 3.2 / 3.9 (Kickstart v39+)
+- **Display**: Workbench, CyberGraphX v40+ RTG (24/32-bit ARGB), or native AGA
+- **Optional Libraries**: `toolbar.library` v47+ (window-attached menus & docked toolbar), `bullet.library` v39+ (Compugraphic Intellifont), `datatypes.library` v39+, `iffparse.library` v37+, `asl.library` v38+
+
+Unpack the `AiPage` archive to any drawer on your hard drive (e.g., `Work:AiPage/`). Double-click the **AiPage** Workbench icon or run `AiPage` from Shell.
+
+## 3. Workspace Layout
+
+1. **Menu Bar** (`Project`, `Page`, `Box`, `Style`, `Edit`, `Toolbars`) — attached to the window via `toolbar.library` v47 when present, or standard Intuition/GadTools screen menus.
+2. **Tabbed Top Toolbars**:
+   - **File & View**: Document I/O, PDF/DOCX quick export, Clipboard, Undo, Zoom, Grid/Snap/Rulers.
+   - **Tools**: Pointer, Text Edit, Text Box, Graphic Box, Rule/Line, Shaded Rect, Oval, Hand Pan, Mop, Link Boxes, Front/Back, Clone, Lock, Wrap, Delete.
+   - **Typography**: Font Picker, Workbench Font Requester, Load Outline Font, Size, Style (`P/B/I/U`), Alignment (`L/C/R/J`), Leading, Color, Style Tags, Fill & Border.
+   - **Insert & Export**: Insert Text/Graphic Boxes, DataTypes Import/Export, PDF (Doc / Sheet / Selection), Word `.docx`, RTF, Page management.
+   - Click **Stack** (or toggle `Toolbars → Tabbed Toolbars`) to view toolbars stacked instead of tabbed.
+3. **Horizontal & Vertical Rulers**: Shows inches with live red pointer tracking lines.
+4. **Pasteboard & Page Sheet**: Displays margins, column guides, snap grid, template overlay, and all editable boxes.
+5. **Status Bar**: Professional Page 2.0 Page Navigator (`|< < Pg X/Y > >|`), active box dimensions, font/size, zoom, clipboard unit, and live status.
+
+## 4. Working with Boxes & Text
+
+- **Create a Box**: Select `TBox`, `GBox`, `Line`, `Rect`, or `Oval` on the `Tools` tab and drag on the page, or click `+Text` / `+Gfx` on the `Insert & Export` tab.
+- **Move & Resize**: Use the `Ptr` (Pointer) tool. Drag inside a box to move it; drag any of the 8 corner/edge handles to resize it. Arrow keys nudge the selected box (hold Shift for larger steps).
+- **Edit Text Inline**: Double-click any Text Box (or choose the `Text` tool and click inside). Type normally, use arrow keys/Home/End/Backspace/Delete/Enter, and press `Esc` to exit text editing.
+- **Link Text Boxes**: Click `Link`, click the source Text Box, then click the destination Text Box.
+- **Templates (Master Pages)**: Use `Page → Make Template` or `Page → Edit Odd/Even Template` to place recurring headers, footers, and `%P` page numbers.
+
+## 5. Fonts (Workbench, TrueType, OpenType, Intellifont)
+
+- **Font Picker** (`Style → Font Picker…` or `Fonts` button): Lists all loaded `[BMP]`, `[WB]`, `[TTF]`, `[OTF]`, and `[IF]` faces.
+- **Workbench / Intuition Fonts** (`Style → Workbench Font…` or `WBFont` button): Opens the native ASL Font Requester and loads the chosen Amiga `.font` via `diskfont.library`.
+- **Outline Fonts** (`Style → Open Outline Font…` or `TTF+` button): Opens any `.ttf`, `.ttc`, `.otf`, `.type`, or `.otag` file. Fonts placed in `Fonts/` are automatically scanned on startup.
+
+## 6. Clipboard, DataTypes, PDF & Word Export
+
+- **Amiga Clipboard**: `Cut` / `Copy` / `Paste` use `iffparse.library` on units 0–9 (`Edit → Cycle Clipboard Unit`). Copies text as `FORM FTXT` and graphics as `FORM ILBM`; pastes external FTXT, ILBM, or DataTypes `DTST_CLIPBOARD` pictures.
+- **DataTypes Import/Export**: Import PNG, BMP, PPM, IFF ILBM/PBM, FTXT, ASCII, or any installed AmigaOS DataType via `Project → Import`. Export graphics/sheets as IFF ILBM or BMP via `Project → Export → DataType Graphic…`.
+- **PDF 1.4 Export**:
+  - `Project → Export → PDF Document (.pdf)…` — all pages
+  - `Project → Export → PDF Current Sheet…` — active page only
+  - `Project → Export → PDF Selection…` — currently selected box cropped to its bounds
+- **Save Formats**:
+  - Native **IFF `FORM AIPG`** (`.aipg`) — lossless own format with embedded ILBM graphics and font table
+  - **Microsoft Word (`.docx`)** — standard OOXML ZIP archive
+  - **Rich Text Format (`.rtf`)** — compatible with Word, Final Writer, and cross-platform editors

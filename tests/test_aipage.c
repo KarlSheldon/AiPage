@@ -1,0 +1,178 @@
+#include "ap.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int g_pass = 0;
+static int g_fail = 0;
+
+#define CHECK(cond, msg) do { \
+    if (cond) { g_pass++; printf("  [PASS] %s\n", msg); } \
+    else { g_fail++; printf("  [FAIL] %s (line %d)\n", msg, __LINE__); } \
+} while (0)
+
+static int file_starts_with(const char *path, const char *magic, size_t n)
+{
+    FILE *fp = fopen(path, "rb");
+    uint8_t buf[16];
+    int ok = 0;
+    if (!fp) return 0;
+    if (fread(buf, 1, n, fp) == n && memcmp(buf, magic, n) == 0) ok = 1;
+    fclose(fp);
+    return ok;
+}
+
+static long file_size(const char *path)
+{
+    FILE *fp = fopen(path, "rb");
+    long sz = -1;
+    if (!fp) return -1;
+    fseek(fp, 0, SEEK_END);
+    sz = ftell(fp);
+    fclose(fp);
+    return sz;
+}
+
+int main(void)
+{
+    ApApp *app = (ApApp *)calloc(1, sizeof(ApApp));
+    char err[160] = "";
+
+    printf("=== AiPage 2.0 Automated Regression Suite ===\n");
+    ap_app_init(app);
+    fw_fonts_init();
+    fw_fonts_scan_defaults("support/Fonts");
+
+    /* 1. Font Engine (Bitmap + Workbench + TTF + OTF + Intellifont) */
+    {
+        int fcnt = fw_fonts_count();
+        CHECK(fcnt >= 4, "Font manager initialized with built-in fonts");
+        int has_ttf = 0, has_otf = 0, has_if = 0, has_wb = 0, i;
+        for (i = 0; i < fcnt; i++) {
+            FwFontInfo fi;
+            if (fw_fonts_get_info(i, &fi)) {
+                if (fi.kind == FW_FONTTYPE_TRUETYPE) has_ttf = 1;
+                if (fi.kind == FW_FONTTYPE_OPENTYPE) has_otf = 1;
+                if (fi.kind == FW_FONTTYPE_INTELLIFONT) has_if = 1;
+                if (fi.kind == FW_FONTTYPE_AMIGAFONT) has_wb = 1;
+            }
+        }
+        printf("  Loaded %d fonts (TTF=%d OTF=%d IF=%d WB=%d)\n", fcnt, has_ttf, has_otf, has_if, has_wb);
+        CHECK(has_wb, "Workbench/Intuition .font disk font loaded");
+        CHECK(has_if, "Compugraphic Intellifont (.otag/.type) loaded");
+    }
+
+    /* 2. Document, Pages, Templates, Boxes, Linking & Undo */
+    ap_doc_populate_sample(&app->doc);
+    CHECK(app->doc.page_count == 1 && app->doc.pages[0].box_count >= 5, "Sample DTP publication created");
+    {
+        ApPage *pg = &app->doc.pages[0];
+        ApBox *t1 = ap_page_add_box(&app->doc, pg, AP_BOX_TEXT, 540, 6000, 2200, 800);
+        ApBox *t2 = ap_page_add_box(&app->doc, pg, AP_BOX_TEXT, 3000, 6000, 2200, 800);
+        CHECK(t1 && t2, "Inserted two editable text blocks");
+        ap_box_set_text(t1, "Editable headline block", -1);
+        ap_box_insert_text(t1, 8, " AiPage", 7);
+        CHECK(strstr(t1->text, "Editable AiPage headline") != NULL, "Inline text insertion works");
+        CHECK(ap_doc_link_boxes(&app->doc, t1->id, t2->id), "Linked text boxes (story flow)");
+        CHECK(t1->next_link_id == t2->id && t2->prev_link_id == t1->id, "Link chain pointers verified");
+
+        ap_doc_push_undo(&app->doc);
+        int before = pg->box_count;
+        ap_page_delete_box(pg, t2->id);
+        CHECK(pg->box_count == before - 1, "Deleted box from page");
+        CHECK(ap_doc_undo(&app->doc) && app->doc.pages[0].box_count == before, "Undo restored deleted box");
+    }
+
+    /* 3. Multi-page & Template */
+    {
+        int p2 = ap_doc_add_page(&app->doc, 0, 1);
+        CHECK(p2 == 1 && app->doc.page_count == 2, "Added page 2 from template");
+        app->doc.cur_page = 0;
+    }
+
+    /* 4. Native IFF FORM AIPG Save & Reload Round-Trip */
+    CHECK(ap_aipg_save(&app->doc, "build/host/test_out.aipg", err, sizeof(err)), "Saved native IFF FORM AIPG");
+    CHECK(file_starts_with("build/host/test_out.aipg", "FORM", 4), "AIPG file begins with IFF FORM header");
+    {
+        ApDocument reloaded;
+        ap_doc_init(&reloaded);
+        CHECK(ap_aipg_load(&reloaded, "build/host/test_out.aipg", err, sizeof(err)), "Reloaded IFF FORM AIPG");
+        CHECK(reloaded.page_count == app->doc.page_count &&
+              reloaded.pages[0].box_count == app->doc.pages[0].box_count,
+              "AIPG round-trip preserved pages and boxes");
+        ap_doc_free(&reloaded);
+    }
+
+    /* 5. PDF 1.4 Export (Whole Doc, Current Sheet, Active Selection) */
+    CHECK(ap_export_pdf(&app->doc, "build/host/test_doc.pdf", AP_PDF_WHOLE_DOC, err, sizeof(err)),
+          "Exported Whole Document as PDF 1.4");
+    CHECK(file_starts_with("build/host/test_doc.pdf", "%PDF-1.4", 8) && file_size("build/host/test_doc.pdf") > 1000,
+          "Document PDF has valid %PDF-1.4 header and content");
+    CHECK(ap_export_pdf(&app->doc, "build/host/test_sheet.pdf", AP_PDF_CUR_PAGE, err, sizeof(err)),
+          "Exported Current Sheet as PDF 1.4");
+    app->doc.sel_box_id = app->doc.pages[0].boxes[0].id;
+    CHECK(ap_export_pdf(&app->doc, "build/host/test_sel.pdf", AP_PDF_SELECTION, err, sizeof(err)),
+          "Exported Selected Box as PDF 1.4");
+
+    /* 6. Microsoft Word (.docx OOXML ZIP) & RTF Export */
+    CHECK(ap_export_docx(&app->doc, "build/host/test_out.docx", err, sizeof(err)), "Saved Microsoft Word .docx");
+    CHECK(file_starts_with("build/host/test_out.docx", "PK\x03\x04", 4), "DOCX is valid PKZIP OOXML archive");
+    {
+        FILE *fp = fopen("build/host/test_out.docx", "rb");
+        long sz = file_size("build/host/test_out.docx");
+        uint8_t *zbuf = (uint8_t *)malloc((size_t)sz);
+        if (fp && zbuf && fread(zbuf, 1, (size_t)sz, fp) == (size_t)sz) {
+            CHECK(fw_zip_has_entry(zbuf, (size_t)sz, "word/document.xml"), "DOCX contains word/document.xml");
+            CHECK(fw_zip_has_entry(zbuf, (size_t)sz, "[Content_Types].xml"), "DOCX contains [Content_Types].xml");
+        }
+        if (fp) fclose(fp);
+        free(zbuf);
+    }
+    CHECK(ap_export_rtf(&app->doc, "build/host/test_out.rtf", err, sizeof(err)), "Saved Rich Text Format .rtf");
+    CHECK(file_starts_with("build/host/test_out.rtf", "{\\rtf1", 6), "RTF has valid {\\rtf1 header");
+
+    /* 7. DataTypes Import & Export (ILBM, BMP, FTXT) */
+    CHECK(ap_dt_export_graphic(app, NULL, "build/host/test_page.ilbm", err, sizeof(err)),
+          "Exported rendered sheet as IFF ILBM");
+    CHECK(file_starts_with("build/host/test_page.ilbm", "FORM", 4), "Exported ILBM has FORM header");
+    CHECK(ap_dt_export_graphic(app, NULL, "build/host/test_page.bmp", err, sizeof(err)),
+          "Exported rendered sheet as 24-bit BMP");
+    CHECK(ap_dt_import_any(app, "build/host/test_page.bmp", err, sizeof(err)),
+          "Imported BMP graphic via DataTypes pipeline");
+    CHECK(ap_dt_export_text(&app->doc, "build/host/test_text.ftxt", err, sizeof(err)),
+          "Exported document text as IFF FTXT");
+    {
+        char *txt = NULL; size_t tlen = 0;
+        CHECK(ap_dt_import_text(app, "build/host/test_text.ftxt", &txt, &tlen, err, sizeof(err)) && tlen > 20,
+              "Imported IFF FTXT text via DataTypes pipeline");
+        free(txt);
+    }
+
+    /* 8. Amiga IFF Clipboard Copy/Cut/Paste */
+    {
+        ap_plat_run(app); /* binds host clipboard hooks */
+        app->doc.sel_box_id = app->doc.pages[0].boxes[0].id;
+        int before = app->doc.pages[0].box_count;
+        CHECK(ap_clip_copy(app), "Copied selected box to Clipboard Unit 0");
+        CHECK(ap_clip_paste(app, 0) && app->doc.pages[0].box_count == before + 1,
+              "Pasted box from Clipboard Unit 0");
+    }
+
+    /* 9. Tabbed Top Toolbars & WYSIWYG Framebuffer Render */
+    {
+        app->prefs.tabbed_toolbars = 1;
+        app->prefs.active_tab = AP_TAB_TOOLS;
+        ap_render_app(app);
+        CHECK(app->toolbar_h == 50, "Tabbed top toolbar height is 50px (22px tabs + 28px bar)");
+        CHECK(ap_export_ppm(app->fb, app->fb_w, app->fb_h, "build/host/aipage_preview.ppm"),
+              "Rendered WYSIWYG workspace screenshot to PPM");
+    }
+
+    fw_fonts_shutdown();
+    ap_app_free(app);
+    free(app);
+
+    printf("\nResult: %d passed, %d failed\n", g_pass, g_fail);
+    return g_fail == 0 ? 0 : 1;
+}
